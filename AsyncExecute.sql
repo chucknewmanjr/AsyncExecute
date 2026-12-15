@@ -13,6 +13,7 @@ create table [Async].[ErrorLog] (
 	ErrorLogID              int not null identity
 		constraint PK_ErrorLog primary key clustered,
 	ErrorLine               int not null, -- ERROR_LINE() from catch block.
+	ErrorNumber				int not null, -- ERROR_NUMBER() from catch block.
 	ErrorMessage  varchar(4000) not null, -- ERROR_MESSAGE() from catch block.
 	SessionNumber           int not null, -- Sequential number used in the name of the job and passed along.
 	SessionID               int not null, -- @@SPID for a job.
@@ -147,8 +148,8 @@ as
 			if XACT_STATE() <> 0 rollback;
 
 			-- Record the error.
-			insert [Async].[ErrorLog] (ErrorLine, ErrorMessage, SessionNumber, SessionID)
-			values (ERROR_LINE(), ERROR_MESSAGE(), @SessionNumber, @@SPID);
+			insert [Async].[ErrorLog] (ErrorLine, ErrorNumber, ErrorMessage, SessionNumber, SessionID)
+			values (ERROR_LINE(), ERROR_NUMBER(), ERROR_MESSAGE(), @SessionNumber, @@SPID);
 
 			-- Continue looping instead of rethrowing the error.
 		end catch;
