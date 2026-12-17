@@ -13,8 +13,6 @@ go
 create or alter proc [dbo].[p_PerformTransactions] as
 	set nocount, xact_abort on;
 
-	--set transaction isolation level serializable;
-
 	create table #Data (
 		TransactionCode int not null,
 	);
@@ -27,7 +25,7 @@ create or alter proc [dbo].[p_PerformTransactions] as
 
 	update [dbo].[Transaction]
 	set Occurred += 1
-	from [dbo].[Transaction] targt --with (updlock, holdlock, rowlock)
+	from [dbo].[Transaction] targt
 	join #Data src on src.TransactionCode = targt.TransactionCode;
 
 	insert [dbo].[Transaction] (TransactionCode, Occurred)
@@ -35,7 +33,7 @@ create or alter proc [dbo].[p_PerformTransactions] as
 	from #Data src
 	where not exists (
 			select *
-			from [dbo].[Transaction] targt --with (updlock, holdlock, rowlock)
+			from [dbo].[Transaction] targt
 			where targt.TransactionCode = src.TransactionCode
 		);
 
@@ -45,7 +43,7 @@ go
 EXEC [Async].[p_Execute] 
 	@CommandText = 'EXEC [dbo].[p_PerformTransactions];'
 	, @Seconds = 5
-	, @SessionCount = 5
+	, @SessionCount = 50
 
 exec [Async].[p_WaitUntilDone];
 
@@ -65,11 +63,7 @@ group by ErrorLine, ErrorType;
 select COUNT(*) as TotalInserts, SUM(Occurred - 1) as TotalUpdates -- select *
 from [dbo].[Transaction];
 
-
-
 /*
-	select * from [Async].[ErrorLog] order by SessionNumber;
-
 	select * from [Async].[v_Sessions] order by SessionNumber;
 
 	EXEC [Async].[p_DeleteJobs];
