@@ -48,13 +48,13 @@ go
 
 -- Written into by the catch block in [Async].[p_ExecuteJobStep].
 create table [Async].[ErrorLog] (
-	ErrorLogID              int not null identity
-		constraint PK_ErrorLog primary key clustered,
+	ErrorLogID              int not null identity constraint PK_ErrorLog primary key clustered,
 	ErrorLine               int not null, -- ERROR_LINE() from catch block.
 	ErrorNumber				int not null, -- ERROR_NUMBER() from catch block.
-	ErrorMessage  varchar(4000) not null, -- ERROR_MESSAGE() from catch block.
 	SessionNumber           int not null, -- Sequential number used in the name of the job and passed along.
 	SessionID               int not null, -- @@SPID for a job.
+	ErrorProcedure varchar(500) not null, -- ERROR_PROCEDURE() from catch block.
+	ErrorMessage  varchar(4000) not null, -- ERROR_MESSAGE() from catch block.
 );
 go
 
@@ -186,8 +186,8 @@ as
 			if XACT_STATE() <> 0 rollback;
 
 			-- Record the error.
-			insert [Async].[ErrorLog] (ErrorLine, ErrorNumber, ErrorMessage, SessionNumber, SessionID)
-			values (ERROR_LINE(), ERROR_NUMBER(), ERROR_MESSAGE(), @SessionNumber, @@SPID);
+			insert [Async].[ErrorLog] (ErrorLine, ErrorNumber, SessionNumber, SessionID, ErrorProcedure, ErrorMessage)
+			values (ERROR_LINE(), ERROR_NUMBER(), @SessionNumber, @@SPID, ERROR_PROCEDURE(), ERROR_MESSAGE());
 
 			-- Continue looping instead of rethrowing the error.
 		end catch;
@@ -239,10 +239,10 @@ as
 	declare @DatabaseName sysname = db_name();
 
 	if @SessionCount > LEAST(@MaxWorkerThreads, @MaxWorkerCount) / 2e0 
-		print 'WARNING: Requested thread count exceeds 50% of max_workers_count or "TSQL" max_worker_threads.';
+		print 'WARNING: @SessionCount exceeds 50% of max_workers_count or "TSQL" max_worker_threads.';
 
 	if @SessionCount > LEAST(@MaxWorkerThreads, @MaxWorkerCount) 
-		throw 50000, 'Requested thread count exceeds max_workers_count or "TSQL" max_worker_threads.', 1;
+		throw 50000, '@SessionCount exceeds max_workers_count or "TSQL" max_worker_threads.', 1;
 
 	print concat_ws(' - ', sysdatetime(), 'Check for jobs running.');
 
@@ -489,10 +489,10 @@ go
 
 with p as (
 	select p.object_id,
-		STRING_AGG(concat_ws(' '
-			, isnull(nullif(p.name, ''), '(return value)')
-			, TYPE_NAME(p.user_type_id)
-			, p.max_length
+		STRING_AGG(concat(
+			isnull(nullif(p.name, ''), '(return value)'), ' ',
+			TYPE_NAME(p.user_type_id),
+			p.max_length
 		), ', ') within group (order by p.parameter_id) as Parameters
 	from sys.parameters p
 	where OBJECT_SCHEMA_NAME(p.object_id) = 'Async'
