@@ -23,6 +23,8 @@ create or alter proc [dbo].[p_PerformTransactions] as
 	SELECT CHECKSUM(newid()) % 10000
 	FROM GENERATE_SERIES(1, 100);
 
+	begin tran;
+
 	update [dbo].[Transaction]
 	set Occurred += 1
 	from [dbo].[Transaction] targt --with (updlock, holdlock, rowlock)
@@ -36,12 +38,14 @@ create or alter proc [dbo].[p_PerformTransactions] as
 			from [dbo].[Transaction] targt --with (updlock, holdlock, rowlock)
 			where targt.TransactionCode = src.TransactionCode
 		);
+
+	commit;
 go
 
 EXEC [Async].[p_Execute] 
 	@CommandText = 'EXEC [dbo].[p_PerformTransactions];'
 	, @Seconds = 5
-	, @SessionCount = 20
+	, @SessionCount = 5
 
 exec [Async].[p_WaitUntilDone];
 

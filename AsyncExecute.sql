@@ -53,7 +53,7 @@ create table [Async].[ErrorLog] (
 	ErrorNumber				int not null, -- ERROR_NUMBER() from catch block.
 	SessionNumber           int not null, -- Sequential number used in the name of the job and passed along.
 	SessionID               int not null, -- @@SPID for a job.
-	ErrorProcedure varchar(500) not null, -- ERROR_PROCEDURE() from catch block.
+	ErrorProcedure varchar(500)     null, -- ERROR_PROCEDURE() from catch block.
 	ErrorMessage  varchar(4000) not null, -- ERROR_MESSAGE() from catch block.
 );
 go
@@ -78,7 +78,7 @@ CREATE OR ALTER PROC [Async].[p_DeleteJobs] as
 	-- Build the set of delete instructions.
 	-- Cast as max so it can handle lots of jobs.
 	declare @JobDeleteStatements nvarchar(max) = (
-		select STRING_AGG(cast('EXEC msdb.dbo.sp_delete_job @job_name = ''' + name + ''';' as varchar(max)), ' ')
+		select STRING_AGG(cast(N'EXEC msdb.dbo.sp_delete_job @job_name = ''' + name + ''';' as nvarchar(max)), N' ')
 		from msdb.dbo.sysjobs
 		where name like @JobNamePrefix + '%'
 	);
@@ -170,19 +170,19 @@ as
 	set nocount, xact_abort on;
 
 	declare @Start datetime2(2) = sysdatetime();
+	declare @ExecutionCount int = 0;
 
 	while DATEDIFF(second, @Start, sysdatetime()) < @Seconds begin;
 		begin try;
-			begin tran;
+			set @ExecutionCount += 1;
 
 			-- ================================================================
 			exec (@CommandText);
 			-- ================================================================
 
-			commit;
 		end try
 		begin catch;
-			-- Rollback ... but only if you can.
+			-- Rollback just in case ... but only if you can.
 			if XACT_STATE() <> 0 rollback;
 
 			-- Record the error.
@@ -192,6 +192,8 @@ as
 			-- Continue looping instead of rethrowing the error.
 		end catch;
 	end;
+
+	print concat('ExecutionCount=', @ExecutionCount, '.');
 go
 
 create or alter proc [Async].[p_Execute]
@@ -299,6 +301,9 @@ as
 			@job_name = @JobName, 
 			@server_name = N'(local)';
 	end; -- End while @SessionNumber <= @SessionCount loop.
+
+	-- Give the agent a half sec chance to catch up on registering jobs.
+	WAITFOR DELAY '00:00:00.500';
 
 	-- Jobs are started in a separate loop so that they start closer together.
 	print concat_ws(' - ', sysdatetime(), 'Run the job for each session.');
@@ -432,6 +437,12 @@ create or alter proc [Async].[p_GetDeadlocks] @MinutesAgo int = 60 as
 		SSMS > Management > Extended Events > Sessions > system_health > event_file.
 
 		EXEC [Async].[p_GetDeadlocks] 20;
+
+		===== ADVICE =====
+		This procedure parses keylock resources from system_health. Expanding that 
+		XML XPath to resource-list / * (instead of just keylock) will ensure it also 
+		catches page locks (pagelock), object locks (objectlock), and parallelism 
+		deadlocks (exchangeEvent).
 	*/
 	set nocount, xact_abort on;
 
