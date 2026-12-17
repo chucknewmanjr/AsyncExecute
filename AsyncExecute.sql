@@ -1,6 +1,6 @@
 /* -- =========================================================================
 	============================== ASYNC EXECUTE ==============================
-	                 SQL native high-concurrency test harness
+	              SQL native high-concurrency stress-test harness
 
 	This script creates tables and procs and such for spowning many sessions 
 	that all run the same instruction. That instruction might be a proc.
