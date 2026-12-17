@@ -1,6 +1,3 @@
-use ConcurrencyExperiment;
-go
-
 drop table if exists [dbo].[Transaction];
 go
 
