@@ -1,5 +1,43 @@
---use DeadlockExperiment;
-go
+/* -- =========================================================================
+	============================== ASYNC EXECUTE ==============================
+	                 SQL native high-concurrency test harness
+
+	This script creates tables and procs and such for spowning many sessions 
+	that all run the same instruction. That instruction might be a proc.
+	It for testing code in a high concurrncy load situation.
+
+	OBJECT LIST
+
+		- [Async].[ErrorLog] - This table holds errors trapped by 
+							[Async].[p_ExecuteJobStep].
+		- [Async].[p_DeleteJobs] - Cleans out all the temporary jobs.
+		- [Async].[p_CountJobsRunning] - The return code is the number of jobs 
+							still running.
+		- [Async].[f_IsolationLevel]() - This scalar function returns a 
+							description of the transaction isolation level.
+		- [Async].[p_ExecuteJobStep] - Repeatedly executes @CommandText.
+							The temp jobs execute this proc.
+		- [Async].[p_Execute] - Creates and starts all the jobs.
+		- [Async].[p_WaitUntilDone] - This proc runs until all the jobs are done.
+		- [Async].[v_Sessions] - This view returns info on all the jobs.
+		- [Async].[v_Locks] - This view is like sp_locks except nicer.
+		- [Async].[p_GetDeadlocks] - Just a summary of resent deadlocks.
+
+	This example runs 5 jobs for 5 seconds. They print their session number 5 times.
+	You can see those results in [Async].[v_Sessions].
+
+	EXAMPLE
+
+		EXEC [Async].[p_Execute] 'WAITFOR DELAY ''00:00:01.000''; PRINT ''~[SessionNumber]~'';', 5, 5;
+
+		EXEC [Async].[p_WaitUntilDone];
+
+		SELECT distinct * 
+		FROM [Async].[v_Sessions] m
+		cross apply string_split(m.message, '~') v
+		where TRY_CAST(v.value as int) is not null;
+
+*/ -- =========================================================================
 
 -- This schema is just for the the stuff in this deployment script.
 IF SCHEMA_ID('Async') IS NULL EXEC ('CREATE SCHEMA [Async] AUTHORIZATION [dbo]');
@@ -23,19 +61,19 @@ go
 CREATE OR ALTER PROC [Async].[p_DeleteJobs] as
 	/*
 		This proc deletes all the jobs 
-		with names that begin with "Temporary Session Job - ".
+		with names that begin with "Async Temporary Session Job - ".
 		It's called by [Async].[p_Execute].
 		But it can also be used after calling [Async].[p_Execute].
 		It does not check if those jobs are running.
 		That's what [Async].[p_CountJobsRunning] is for.
 
-		declare @JobsRunningCount tinyint;
+		declare @JobsRunningCount smallint;
 		EXEC @JobsRunningCount = [Async].[p_CountJobsRunning];
 		if @JobsRunningCount = 0 EXEC [Async].[p_DeleteJobs];
 	*/
 	set nocount, xact_abort on;
 
-	declare @JobNamePrefix sysname = 'Temporary Session Job - ';
+	declare @JobNamePrefix sysname = 'Async Temporary Session Job - ';
 
 	-- Build the set of delete instructions.
 	-- Cast as max so it can handle lots of jobs.
@@ -52,7 +90,7 @@ go
 CREATE OR ALTER proc [Async].[p_CountJobsRunning] as
 	/*
 		This proc returns the number jobs running
-		with names that begin with "Temporary Session Job - ".
+		with names that begin with "Async Temporary Session Job - ".
 		It's called by both [Async].[p_Execute] and [Async].[p_WaitUntilDone].
 		The key to doing this correctly is the session_id. 
 		It has to be the latest from msdb.dbo.syssessions.
@@ -65,7 +103,7 @@ CREATE OR ALTER proc [Async].[p_CountJobsRunning] as
 	*/
 	set nocount, xact_abort on;
 
-	declare @JobNamePrefix sysname = 'Temporary Session Job - ';
+	declare @JobNamePrefix sysname = 'Async Temporary Session Job - ';
 
 	return (
 		SELECT COUNT(*)
@@ -115,7 +153,7 @@ go
 create or alter proc [Async].[p_ExecuteJobStep] 
 	@CommandText nvarchar(max),
 	@Seconds int,
-	@SessionNumber tinyint
+	@SessionNumber smallint
 as
 	/*
 		Repeatedly execute @CommandText for a few seconds.
@@ -159,7 +197,7 @@ go
 create or alter proc [Async].[p_Execute]
 	@CommandText nvarchar(max), -- Include [SessionNumber] if you want.
 	@Seconds int, -- Seconds to run each session.
-	@SessionCount tinyint -- Number of jobs to create.
+	@SessionCount smallint -- Number of jobs to create.
 as
 	/*
 		Creates and executes jobs that all run at the same time.
@@ -184,12 +222,27 @@ as
 	*/
 	set nocount, xact_abort on;
 
-	declare @JobNamePrefix sysname = 'Temporary Session Job - ';
-	declare @JobsRunningCount tinyint;
-	declare @SessionNumber tinyint;
+	declare @MaxWorkerThreads int = (
+		select max_worker_threads 
+		from msdb.dbo.syssubsystems 
+		where subsystem = 'TSQL'
+	);
+	declare @MaxWorkerCount int = (
+		SELECT max_workers_count 
+		FROM sys.dm_os_sys_info
+	);
+	declare @JobsRunningCount smallint;
+	declare @SessionNumber smallint;
+	declare @JobNamePrefix sysname = 'Async Temporary Session Job - ';
 	declare @JobName sysname;
 	declare @Command nvarchar(max);
 	declare @DatabaseName sysname = db_name();
+
+	if @SessionCount > LEAST(@MaxWorkerThreads, @MaxWorkerCount) / 2e0 
+		print 'WARNING: Requested thread count exceeds 50% of max_workers_count or "TSQL" max_worker_threads.';
+
+	if @SessionCount > LEAST(@MaxWorkerThreads, @MaxWorkerCount) 
+		throw 50000, 'Requested thread count exceeds max_workers_count or "TSQL" max_worker_threads.', 1;
 
 	print concat_ws(' - ', sysdatetime(), 'Check for jobs running.');
 
@@ -277,8 +330,8 @@ as
 
 	print concat_ws(' - ', sysdatetime(), 'Start waiting for jobs to end.');
 
-	declare @JobNamePrefix sysname = 'Temporary Session Job - ';
-	declare @JobsRunningCount tinyint = 1;
+	declare @JobNamePrefix sysname = 'Async Temporary Session Job - ';
+	declare @JobsRunningCount smallint = 1;
 
 	while @JobsRunningCount > 0 begin;
 		WAITFOR DELAY '00:00:01.000'; -- Wait a sec.
@@ -309,7 +362,7 @@ CREATE or alter view [Async].[v_Sessions] as
 	*/
 	select cast(trim(substring(
 			j.[name], 
-			len('Temporary Session Job - ') + 1, 
+			len('Async Temporary Session Job - ') + 1, 
 			99
 		)) as int) as SessionNumber
 		, choose(h.run_status + 1
@@ -327,7 +380,7 @@ CREATE or alter view [Async].[v_Sessions] as
 			* 60 + h.run_duration % 100 as RunSeconds
 	from msdb.dbo.sysjobs j
 	join msdb.dbo.sysjobhistory h on h.job_id = j.job_id
-	where j.name like 'Temporary Session Job - %'
+	where j.name like 'Async Temporary Session Job - %'
 		and step_id = 1;
 go
 
@@ -451,8 +504,11 @@ select CONCAT_WS('.', OBJECT_SCHEMA_NAME(o.object_id), OBJECT_NAME(o.parent_obje
 	, Parameters
 from sys.objects o
 left join p on p.object_id = o.object_id
-where schema_id = SCHEMA_ID('Async')
-	or o.modify_date > DATEADD(second, -1, SYSDATETIME())
+where o.parent_object_id = 0
+	and (
+		schema_id = SCHEMA_ID('Async')
+		or o.modify_date > DATEADD(second, -1, SYSDATETIME())
+	)
 order by Thing;
 
 
