@@ -10,6 +10,7 @@ sequenceDiagram
     autonumber
     actor Caller as Caller Session
     participant Exec as Async.p_Execute
+    participant Wait as Async.p_WaitUntilDone
     participant Agent as SQL Server Agent (msdb)
     participant Step as Async.p_ExecuteJobStep (N Workers)
 
@@ -33,5 +34,13 @@ sequenceDiagram
             Step->>Step: EXEC (@CommandText)
         end
         Step-->>Agent: PRINT ExecutionCount (Saved to sysjobhistory)
+    and Synchronous Polling
+        Caller->>Wait: EXEC p_WaitUntilDone
+        loop Every 1 Second Until Running Count = 0
+            Wait->>Agent: Query sysjobactivity (p_CountJobsRunning)
+            Agent-->>Wait: Active job count
+        end
+        Wait-->>Caller: Returns once all jobs finish
     end
 ```
+
