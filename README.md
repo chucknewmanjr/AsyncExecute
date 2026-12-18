@@ -20,7 +20,7 @@ sequenceDiagram
         Exec->>Agent: sp_add_job
     end
 
-    loop 1 to @SessionCount (Rapid Fire)
+    loop 1 to @SessionCount
         Exec->>Agent: sp_start_job (Asynchronous)
         Agent-->>Exec: Returns immediately
     end
