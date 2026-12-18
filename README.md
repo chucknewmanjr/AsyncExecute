@@ -18,7 +18,6 @@ sequenceDiagram
     
     loop 1 to @SessionCount
         Exec->>Agent: sp_add_job
-        Note right of Agent: Creates temporary job<br/>with [SessionNumber] injected
     end
 
     loop 1 to @SessionCount (Rapid Fire)
