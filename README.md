@@ -10,9 +10,9 @@ sequenceDiagram
     autonumber
     actor Caller as Caller Session
     participant Exec as Async.p_Execute
-    participant Wait as Async.p_WaitUntilDone
     participant Agent as SQL Server Agent (msdb)
     participant Step as Async.p_ExecuteJobStep (N Workers)
+    participant Wait as Async.p_WaitUntilDone
 
     Caller->>Exec: EXEC p_Execute(@CommandText, @Seconds, @SessionCount)
     
