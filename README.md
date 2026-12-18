@@ -1,11 +1,11 @@
 # AsyncExecute
 ## A SQL native high-concurrency stress-test harness
 It uses agent jobs to spawn sessions. The harness is all in a single script that also creates monitoring tools that write to logs.
-- [Async].[p_Execute] - creates and starts jobs.
-- 
-- Orchestrator
-- Launch Loop
-- Teardown
+
+- [Async].[p_Execute] - creates and starts all the jobs.
+- Agent Jobs - execute [Async].[p_ExecuteJobStep].
+- [Async].[p_ExecuteJobStep] - executes @CommandText over and over again.
+- [Async].[p_WaitUntilDone] - Waits until all the jobs have completed.
 
 ```mermaid
 sequenceDiagram
