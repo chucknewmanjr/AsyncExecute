@@ -2,7 +2,7 @@
 ## A SQL native high-concurrency stress-test harness
 It uses agent jobs to spawn sessions. The harness is all in a single script that also creates monitoring tools that write to logs.
 
-| **Part** | **Description** |
+| # **Part** | # **Description** |
 | --- | --- |
 | **[Async].[p_Execute]** | Creates and starts all the jobs. |
 | **Agent Jobs** | Executes [Async].[p_ExecuteJobStep]. |
