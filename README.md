@@ -9,13 +9,6 @@ It uses agent jobs to spawn sessions. The harness is all in a single script that
 | **[Async].[p_ExecuteJobStep]** | Executes @CommandText over and over again. |
 | **[Async].[p_WaitUntilDone]** | Waits until all the jobs have completed. |
 
-
-
-- **[Async].[p_Execute]** - creates and starts all the jobs.
-- **Agent Jobs** - execute [Async].[p_ExecuteJobStep].
-- **[Async].[p_ExecuteJobStep]** - executes @CommandText over and over again.
-- **[Async].[p_WaitUntilDone]** - Waits until all the jobs have completed.
-
 ```mermaid
 sequenceDiagram
     autonumber
