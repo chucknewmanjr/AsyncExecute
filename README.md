@@ -32,7 +32,6 @@ sequenceDiagram
             Agent->>Step: Executes job step in isolated SPID
             Step->>Step: EXEC (@CommandText)
         end
-        Step-->>Agent: PRINT ExecutionCount (Saved to sysjobhistory)
     and Synchronous Polling
         Caller->>Wait: EXEC p_WaitUntilDone
         loop Every 1 Second Until Running Count = 0
