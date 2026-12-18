@@ -17,7 +17,7 @@ sequenceDiagram
     Caller->>Exec: EXEC p_Execute
     
     loop 1 to @SessionCount
-        Exec->>Agent: sp_add_job / sp_add_jobstep / sp_add_jobserver
+        Exec->>Agent: sp_add_job
         Note right of Agent: Creates temporary job<br/>with [SessionNumber] injected
     end
 
