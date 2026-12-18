@@ -14,7 +14,7 @@ sequenceDiagram
     participant Step as p_ExecuteJobStep (N Workers)
     participant Wait as p_WaitUntilDone
 
-    Caller->>Exec: EXEC p_Execute(@CommandText, @Seconds, @SessionCount)
+    Caller->>Exec: EXEC p_Execute
     
     loop 1 to @SessionCount
         Exec->>Agent: sp_add_job / sp_add_jobstep / sp_add_jobserver
