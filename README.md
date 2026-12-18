@@ -1,27 +1,30 @@
 # AsyncExecute
 ## A SQL native high-concurrency stress-test harness
-It uses agency jobs to spawn sessions. The harness is all in a single script that also creates monitoring tools that write to logs.
-- Orchestrator
-- Launch Loop
-- Teardown
+It uses agent jobs to spawn sessions. The harness is all in a single script that also creates monitoring tools that write to logs.
+
+| **Part** | **Description** |
+| --- | --- |
+| **[Async].[p_Execute]** | Creates and starts all the jobs. |
+| **Agent Jobs** | Executes [Async].[p_ExecuteJobStep]. |
+| **[Async].[p_ExecuteJobStep]** | Executes @CommandText over and over again. |
+| **[Async].[p_WaitUntilDone]** | Waits until all the jobs have completed. |
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Caller as Caller Session
-    participant Exec as Async.p_Execute
-    participant Wait as Async.p_WaitUntilDone
-    participant Agent as SQL Server Agent (msdb)
-    participant Step as Async.p_ExecuteJobStep (N Workers)
+    participant Exec as p_Execute
+    participant Agent as SQL Server Agent
+    participant Step as p_ExecuteJobStep (N Workers)
+    participant Wait as p_WaitUntilDone
 
-    Caller->>Exec: EXEC p_Execute(@CommandText, @Seconds, @SessionCount)
+    Caller->>Exec: EXEC p_Execute
     
     loop 1 to @SessionCount
-        Exec->>Agent: sp_add_job / sp_add_jobstep / sp_add_jobserver
-        Note right of Agent: Creates temporary job<br/>with [SessionNumber] injected
+        Exec->>Agent: sp_add_job
     end
 
-    loop 1 to @SessionCount (Rapid Fire)
+    loop 1 to @SessionCount
         Exec->>Agent: sp_start_job (Asynchronous)
         Agent-->>Exec: Returns immediately
     end
@@ -33,7 +36,6 @@ sequenceDiagram
             Agent->>Step: Executes job step in isolated SPID
             Step->>Step: EXEC (@CommandText)
         end
-        Step-->>Agent: PRINT ExecutionCount (Saved to sysjobhistory)
     and Synchronous Polling
         Caller->>Wait: EXEC p_WaitUntilDone
         loop Every 1 Second Until Running Count = 0
