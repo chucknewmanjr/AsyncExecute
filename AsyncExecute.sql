@@ -71,20 +71,20 @@ CREATE OR ALTER PROC [Async].[p_DeleteJobs] as
 		EXEC @JobsRunningCount = [Async].[p_CountJobsRunning];
 		if @JobsRunningCount = 0 EXEC [Async].[p_DeleteJobs];
 	*/
-	set nocount, xact_abort on;
+	SET NOCOUNT, xact_abort ON;
 
-	declare @JobNamePrefix sysname = 'Async Temporary Session Job - ';
+	DECLARE @JobNamePrefix sysname = 'Async TEMPORARY SESSION Job - ';
 
 	-- Build the set of delete instructions.
 	-- Cast as max so it can handle lots of jobs.
-	declare @JobDeleteStatements nvarchar(max) = (
-		select STRING_AGG(cast(N'EXEC msdb.dbo.sp_delete_job @job_name = ''' + name + ''';' as nvarchar(max)), N' ')
-		from msdb.dbo.sysjobs
-		where name like @JobNamePrefix + '%'
+	DECLARE @JobDeleteStatements nvarchar(MAX) = (
+		SELECT STRING_AGG(CAST(N'EXEC msdb.dbo.sp_delete_job @job_name = ''' + name + ''';' AS nvarchar(MAX)), N' ')
+		FROM msdb.dbo.sysjobs
+		WHERE name LIKE @JobNamePrefix + '%'
 	);
 
 	-- Execute all the instructions at once.
-	exec (@JobDeleteStatements);
+	EXEC (@JobDeleteStatements);
 go
 
 CREATE OR ALTER proc [Async].[p_CountJobsRunning] as
@@ -101,56 +101,56 @@ CREATE OR ALTER proc [Async].[p_CountJobsRunning] as
 			EXEC @JobsRunningCount = [Async].[p_CountJobsRunning];
 		end;
 	*/
-	set nocount, xact_abort on;
+	SET NOCOUNT, xact_abort ON;
 
-	declare @JobNamePrefix sysname = 'Async Temporary Session Job - ';
+	DECLARE @JobNamePrefix sysname = 'Async TEMPORARY SESSION Job - ';
 
-	return (
+	RETURN (
 		SELECT COUNT(*)
 		FROM msdb.dbo.sysjobactivity a
 		JOIN msdb.dbo.sysjobs j ON a.job_id = j.job_id
-		WHERE j.name like @JobNamePrefix + '%'
+		WHERE j.name LIKE @JobNamePrefix + '%'
 			-- Only check the latest session_id.
-			and a.session_id = (SELECT MAX(session_id) FROM msdb.dbo.syssessions)
+			AND a.session_id = (SELECT MAX(session_id) FROM msdb.dbo.syssessions)
 			AND a.start_execution_date IS NOT NULL
 			AND a.stop_execution_date IS NULL
 	);
 GO
 
-create or alter function [Async].[f_IsolationLevel]() 
-returns varchar(50)
-begin;
+CREATE OR ALTER FUNCTION [Async].[f_IsolationLevel]() 
+returns VARCHAR(50)
+BEGIN;
 	/*
 		Returns the name of the transaction isolation level.
 
 		select [Async].[f_IsolationLevel]();
 	*/
-	declare @IsRCSI bit = (
-			select is_read_committed_snapshot_on
-			from sys.databases
-			where database_id = db_id()
+	DECLARE @IsRCSI BIT = (
+			SELECT is_read_committed_snapshot_on
+			FROM sys.databases
+			WHERE database_id = DB_ID()
 	);
 
-	return (
-		select CHOOSE(
+	RETURN (
+		SELECT CHOOSE(
 				transaction_isolation_level + 1
 				, 'Unspecified'
-				, 'Read Uncommitted'
-				, iif(@IsRCSI = 0
-					, 'Read Committed'
-					, 'Read Committed Snapshot'
+				, 'READ Uncommitted'
+				, IIF(@IsRCSI = 0
+					, 'READ Committed'
+					, 'READ Committed Snapshot'
 				)
-				, 'Repeatable Read'
+				, 'Repeatable READ'
 				, 'Serializable'
 				, 'Snapshot'
 			)
-		from sys.dm_exec_sessions
-		where session_id = @@SPID
+		FROM sys.dm_exec_sessions
+		WHERE session_id = @@SPID
 	);
-end;
+END;
 go
 
-create or alter proc [Async].[p_ExecuteJobStep] 
+CREATE OR ALTER PROC [Async].[p_ExecuteJobStep] 
 	@CommandText nvarchar(max),
 	@Seconds int,
 	@SessionNumber smallint
@@ -167,33 +167,33 @@ as
 			, @Seconds = 5
 			, @SessionNumber = 1;
 	*/
-	set nocount, xact_abort on;
+	SET NOCOUNT, xact_abort ON;
 
-	declare @Start datetime2(2) = sysdatetime();
-	declare @ExecutionCount int = 0;
+	DECLARE @Start datetime2(2) = SYSDATETIME();
+	DECLARE @ExecutionCount INT = 0;
 
-	while DATEDIFF(second, @Start, sysdatetime()) < @Seconds begin;
-		begin try;
-			set @ExecutionCount += 1;
+	WHILE DATEDIFF(SECOND, @Start, SYSDATETIME()) < @Seconds BEGIN;
+		BEGIN try;
+			SET @ExecutionCount += 1;
 
 			-- ================================================================
-			exec (@CommandText);
+			EXEC (@CommandText);
 			-- ================================================================
 
-		end try
-		begin catch;
+		END try
+		BEGIN catch;
 			-- Rollback just in case ... but only if you can.
-			if XACT_STATE() <> 0 rollback;
+			IF XACT_STATE() <> 0 ROLLBACK;
 
 			-- Record the error.
-			insert [Async].[ErrorLog] (ErrorLine, ErrorNumber, SessionNumber, SessionID, ErrorProcedure, ErrorMessage)
-			values (ERROR_LINE(), ERROR_NUMBER(), @SessionNumber, @@SPID, ERROR_PROCEDURE(), ERROR_MESSAGE());
+			INSERT [Async].[ErrorLog] (ErrorLine, ErrorNumber, SessionNumber, SessionID, ErrorProcedure, ErrorMessage)
+			VALUES (ERROR_LINE(), ERROR_NUMBER(), @SessionNumber, @@SPID, ERROR_PROCEDURE(), ERROR_MESSAGE());
 
 			-- Continue looping instead of rethrowing the error.
-		end catch;
-	end;
+		END catch;
+	END;
 
-	print concat('ExecutionCount=', @ExecutionCount, '.');
+	PRINT CONCAT('ExecutionCount=', @ExecutionCount, '.');
 go
 
 create or alter proc [Async].[p_Execute]
@@ -222,67 +222,67 @@ as
 		cross apply string_split(m.message, '~') v
 		where TRY_CAST(v.value as int) is not null;
 	*/
-	set nocount, xact_abort on;
+	SET NOCOUNT, xact_abort ON;
 
-	declare @MaxWorkerThreads int = (
-		select max_worker_threads 
-		from msdb.dbo.syssubsystems 
-		where subsystem = 'TSQL'
+	DECLARE @MaxWorkerThreads INT = (
+		SELECT max_worker_threads 
+		FROM msdb.dbo.syssubsystems 
+		WHERE subsystem = 'TSQL'
 	);
-	declare @MaxWorkerCount int = (
+	DECLARE @MaxWorkerCount INT = (
 		SELECT max_workers_count 
 		FROM sys.dm_os_sys_info
 	);
-	declare @JobsRunningCount smallint;
-	declare @SessionNumber smallint;
-	declare @JobNamePrefix sysname = 'Async Temporary Session Job - ';
-	declare @JobName sysname;
-	declare @Command nvarchar(max);
-	declare @DatabaseName sysname = db_name();
+	DECLARE @JobsRunningCount SMALLINT;
+	DECLARE @SessionNumber SMALLINT;
+	DECLARE @JobNamePrefix sysname = 'Async TEMPORARY SESSION Job - ';
+	DECLARE @JobName sysname;
+	DECLARE @Command nvarchar(MAX);
+	DECLARE @DatabaseName sysname = DB_NAME();
 
-	if @SessionCount > LEAST(@MaxWorkerThreads, @MaxWorkerCount) / 2e0 
-		print 'WARNING: @SessionCount exceeds 50% of max_workers_count or "TSQL" max_worker_threads.';
+	IF @SessionCount > LEAST(@MaxWorkerThreads, @MaxWorkerCount) / 2e0 
+		PRINT 'WARNING: @SessionCount exceeds 50% of max_workers_count OR "TSQL" max_worker_threads.';
 
-	if @SessionCount > LEAST(@MaxWorkerThreads, @MaxWorkerCount) 
+	IF @SessionCount > LEAST(@MaxWorkerThreads, @MaxWorkerCount) 
 		throw 50000, '@SessionCount exceeds max_workers_count or "TSQL" max_worker_threads.', 1;
 
-	print concat_ws(' - ', sysdatetime(), 'Check for jobs running.');
+	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Check for jobs running.');
 
 	-- Check if any of the jobs like this are still running.
 	EXEC @JobsRunningCount = [Async].[p_CountJobsRunning];
 
 	-- Error out if any are still running.
-	if @JobsRunningCount <> 0 throw 50000, 'A job is still running.', 1;
+	IF @JobsRunningCount <> 0 throw 50000, 'A job IS still running.', 1;
 
-	print concat_ws(' - ', sysdatetime(), 'Delete jobs.');
+	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Delete jobs.');
 
 	-- Delete these jobs.
 	EXEC [Async].[p_DeleteJobs];
 
-	print concat_ws(' - ', sysdatetime(), 'Create a job for each session.');
+	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Create a job for each session.');
 
 	-- Starting at zero is fine since it gets incremented at the top of the loop.
-	set @SessionNumber = 0;
+	SET @SessionNumber = 0;
 
 	-- Using less-than is fine since ... increment.
-	while @SessionNumber < @SessionCount begin;
-		set @SessionNumber += 1;
+	WHILE @SessionNumber < @SessionCount BEGIN;
+		SET @SessionNumber += 1;
 
 		-- Each job gets its own name.
-		set @JobName = concat(@JobNamePrefix, @SessionNumber);
+		SET @JobName = CONCAT(@JobNamePrefix, @SessionNumber);
 
-		-- create the job.
+		-- Create the job.
 		EXEC msdb.dbo.sp_add_job 
 			@job_name = @JobName;
 
 		-- The command might have the [SessionNumber] placeholder in it.
-		set @Command = replace(@CommandText, '[SessionNumber]', @SessionNumber);
+		SET @Command = REPLACE(@CommandText, '[SessionNumber]', @SessionNumber);
 
 		-- The command is likely to have single quotes in it.
-		set @Command = REPLACE(@Command, '''', '''''');
+		SET @Command = REPLACE(@Command, '''', '''''');
 
 		-- Get that other proc to execute it in a transaction.
-		set @Command = CONCAT( 
+		SET @Command = CONCAT( 
 			'EXEC [Async].[p_ExecuteJobStep] ',
 			'@CommandText = ''', @Command + ''', ',
 			'@Seconds = ', @Seconds, ', ',
@@ -299,54 +299,54 @@ as
 		-- Creating a job does not set the target server to the obvious choice.
 		EXEC msdb.dbo.sp_add_jobserver 
 			@job_name = @JobName, 
-			@server_name = N'(local)';
-	end; -- End while @SessionNumber <= @SessionCount loop.
+			@server_name = N'(LOCAL)';
+	END; -- End while @SessionNumber <= @SessionCount loop.
 
 	-- Give the agent a half sec chance to catch up on registering jobs.
 	WAITFOR DELAY '00:00:00.500';
 
 	-- Jobs are started in a separate loop so that they start closer together.
-	print concat_ws(' - ', sysdatetime(), 'Run the job for each session.');
+	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Run the job FOR each SESSION.');
 
-	truncate table [Async].[ErrorLog];
+	TRUNCATE TABLE [Async].[ErrorLog];
 
-	set @SessionNumber = 0;
+	SET @SessionNumber = 0;
 
-	while @SessionNumber < @SessionCount begin;
-		set @SessionNumber += 1;
+	WHILE @SessionNumber < @SessionCount BEGIN;
+		SET @SessionNumber += 1;
 
-		set @JobName = concat(@JobNamePrefix, @SessionNumber);
+		SET @JobName = CONCAT(@JobNamePrefix, @SessionNumber);
 
 		-- Start it asychronusly.
 		EXEC msdb.dbo.sp_start_job @job_name = @JobName;
-	end; -- End while @SessionNumber <= @SessionCount
+	END; -- End while @SessionNumber <= @SessionCount
 
-	print concat_ws(' - ', sysdatetime(), 'All started.');
-go
+	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'ALL started.');
+GO
 
-create or alter proc [Async].[p_WaitUntilDone]
+CREATE OR ALTER PROC [Async].[p_WaitUntilDone]
 as
 	/*
 		Keep looping until all the jobs are done.
 
 		EXEC [Async].[p_WaitUntilDone];
 	*/
-	set nocount, xact_abort on;
+	SET NOCOUNT, xact_abort ON;
 
-	print concat_ws(' - ', sysdatetime(), 'Start waiting for jobs to end.');
+	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Start waiting for jobs to end.');
 
-	declare @JobNamePrefix sysname = 'Async Temporary Session Job - ';
-	declare @JobsRunningCount smallint = 1;
+	DECLARE @JobNamePrefix sysname = 'Async TEMPORARY SESSION Job - ';
+	DECLARE @JobsRunningCount SMALLINT = 1;
 
-	while @JobsRunningCount > 0 begin;
+	WHILE @JobsRunningCount > 0 BEGIN;
 		WAITFOR DELAY '00:00:01.000'; -- Wait a sec.
 
 		-- Check again.
 		EXEC @JobsRunningCount = [Async].[p_CountJobsRunning];
-	end;
+	END;
 
-	print concat_ws(' - ', sysdatetime(), 'Jobs are all done.');
-go
+	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Jobs are all done.');
+GO
 
 CREATE or alter view [Async].[v_Sessions] as
 	/*
@@ -365,29 +365,29 @@ CREATE or alter view [Async].[v_Sessions] as
 		cross apply string_split(m.message, '~') v
 		where TRY_CAST(v.value as int) is not null;
 	*/
-	select cast(trim(substring(
+	SELECT CAST(TRIM(SUBSTRING(
 			j.[name], 
-			len('Async Temporary Session Job - ') + 1, 
+			LEN('Async TEMPORARY SESSION Job - ') + 1, 
 			99
-		)) as int) as SessionNumber
-		, choose(h.run_status + 1
+		)) AS INT) AS SessionNumber
+		, CHOOSE(h.run_status + 1
 			, 'Failed'
 			, 'Succeeded'
 			, 'Retry'
 			, 'Canceled'
 			, 'In progress'
-		) as RunStatus
+		) AS RunStatus
 		, h.sql_severity
 		, h.[message]
-		, MSDB.DBO.AGENT_DATETIME(h.run_date, h.run_time) as StartTime
+		, MSDB.DBO.AGENT_DATETIME(h.run_date, h.run_time) AS StartTime
 		, h.run_duration / 10000 * 3600 
 			+ h.run_duration % 10000 / 100 
-			* 60 + h.run_duration % 100 as RunSeconds
-	from msdb.dbo.sysjobs j
-	join msdb.dbo.sysjobhistory h on h.job_id = j.job_id
-	where j.name like 'Async Temporary Session Job - %'
-		and step_id = 1;
-go
+			* 60 + h.run_duration % 100 AS RunSeconds
+	FROM msdb.dbo.sysjobs j
+	JOIN msdb.dbo.sysjobhistory h ON h.job_id = j.job_id
+	WHERE j.name LIKE 'Async TEMPORARY SESSION Job - %'
+		AND step_id = 1;
+GO
 
 create or alter view [Async].[v_Locks] as
 	/*
@@ -399,35 +399,35 @@ create or alter view [Async].[v_Locks] as
 		from [Async].[v_Locks]
 		order by TableName, IndexName, SessionID;
 	*/
-	with indexes as (
-		select p.hobt_id, p.object_id, i.name as IndexName
-		from sys.indexes i 
-		join sys.partitions p
-		on i.object_id = p.object_id and i.index_id = p.index_id
+	WITH indexes AS (
+		SELECT p.hobt_id, p.OBJECT_ID, i.name AS IndexName
+		FROM sys.indexes i 
+		JOIN sys.partitions p
+		ON i.OBJECT_ID = p.OBJECT_ID AND i.index_id = p.index_id
 	)
-	select ISNULL(
-			OBJECT_SCHEMA_NAME(i.object_id) + '.' + OBJECT_NAME(i.object_id),
-			OBJECT_SCHEMA_NAME(o.object_id) + '.' + OBJECT_NAME(o.object_id)
-		) as TableName
+	SELECT ISNULL(
+			OBJECT_SCHEMA_NAME(i.OBJECT_ID) + '.' + OBJECT_NAME(i.OBJECT_ID),
+			OBJECT_SCHEMA_NAME(o.OBJECT_ID) + '.' + OBJECT_NAME(o.OBJECT_ID)
+		) AS TableName
 		, i.IndexName
-		, l.request_session_id as SessionID
-		, l.resource_type as ResourceType
-		, l.request_mode as Mode
-		, COUNT(*) as Occurs
-		, t.blocking_session_id as BlockingSessionID
-	from sys.dm_tran_locks l
-	left join sys.objects o on o.object_id = l.resource_associated_entity_id -- OBJECT
-	left join indexes i on i.hobt_id = l.resource_associated_entity_id -- KEY, PAGE
-	left join sys.dm_os_waiting_tasks t on t.resource_address = l.lock_owner_address
-	where resource_database_id = DB_ID()
-	group by l.resource_type
+		, l.request_session_id AS SessionID
+		, l.resource_type AS ResourceType
+		, l.request_mode AS Mode
+		, COUNT(*) AS Occurs
+		, t.blocking_session_id AS BlockingSessionID
+	FROM sys.dm_tran_locks l
+	LEFT JOIN sys.objects o ON o.OBJECT_ID = l.resource_associated_entity_id -- OBJECT
+	LEFT JOIN indexes i ON i.hobt_id = l.resource_associated_entity_id -- KEY, PAGE
+	LEFT JOIN sys.dm_os_waiting_tasks t ON t.resource_address = l.lock_owner_address
+	WHERE resource_database_id = DB_ID()
+	GROUP BY l.resource_type
 		, l.request_mode
 		, l.request_session_id
-		, o.object_id
-		, i.object_id
+		, o.OBJECT_ID
+		, i.OBJECT_ID
 		, i.IndexName
 		, t.blocking_session_id;
-go
+GO
 
 create or alter proc [Async].[p_GetDeadlocks] @MinutesAgo int = 60 as
 	/*
@@ -444,59 +444,59 @@ create or alter proc [Async].[p_GetDeadlocks] @MinutesAgo int = 60 as
 		catches page locks (pagelock), object locks (objectlock), and parallelism 
 		deadlocks (exchangeEvent).
 	*/
-	set nocount, xact_abort on;
+	SET NOCOUNT, xact_abort ON;
 
-	SELECT IDENTITY(int) as DeadlockID
-		, cast(timestamp_utc as datetime2(2)) as timestamp_utc
-		, cast(event_data as xml) as event_data
-	into #Deadlocks
+	SELECT IDENTITY(INT) AS DeadlockID
+		, CAST(timestamp_utc AS datetime2(2)) AS timestamp_utc
+		, CAST(event_data AS xml) AS event_data
+	INTO #Deadlocks
 	FROM sys.fn_xe_file_target_read_file(N'system_health*.xel', NULL, NULL, NULL)
-	WHERE object_name = 'xml_deadlock_report'
-		and cast(timestamp_utc as datetime2(7)) > DATEADD(minute, -@MinutesAgo, SYSUTCDATETIME())
-	order by timestamp_utc desc;
+	WHERE OBJECT_NAME = 'xml_deadlock_report'
+		AND CAST(timestamp_utc AS datetime2(7)) > DATEADD(MINUTE, -@MinutesAgo, SYSUTCDATETIME())
+	ORDER BY timestamp_utc DESC;
 
-	select d.DeadlockID
+	SELECT d.DeadlockID
 		, d.timestamp_utc
-		, p.Process.value('@id', 'varchar(50)') as ProcessID
-	into #Victim
-	from #Deadlocks d
-	cross apply d.event_data.nodes('/event/data/value/deadlock/victim-list/victimProcess') as p(Process)
+		, p.Process.value('@id', 'VARCHAR(50)') AS ProcessID
+	INTO #Victim
+	FROM #Deadlocks d
+	CROSS apply d.event_data.nodes('/event/data/value/deadlock/victim-list/victimProcess') AS p(Process)
 
-	select d.DeadlockID
+	SELECT d.DeadlockID
 		, d.timestamp_utc
-		, p.Process.value('@spid', 'int') as SPID
-		, p.Process.value('@id', 'varchar(50)') as ProcessID
-		, p.Process.value('(executionStack/frame/@line)[1]', 'int') as Line
-	into #Process
-	from #Deadlocks d
-	cross apply d.event_data.nodes('/event/data/value/deadlock/process-list/process') as p(Process)
+		, p.Process.value('@spid', 'INT') AS SPID
+		, p.Process.value('@id', 'VARCHAR(50)') AS ProcessID
+		, p.Process.value('(executionStack/frame/@line)[1]', 'INT') AS Line
+	INTO #Process
+	FROM #Deadlocks d
+	CROSS apply d.event_data.nodes('/event/data/value/deadlock/process-list/process') AS p(Process)
 
-	--select d.*, p.Process.query('.')
-	--from #Deadlocks d
-	--cross apply d.event_data.nodes('/event/data/value/deadlock/resource-list/keylock') as p(Process)
+	--SELECT d.*, p.Process.query('.')
+	--FROM #Deadlocks d
+	--CROSS apply d.event_data.nodes('/event/data/value/deadlock/resource-list/keylock') AS p(Process)
 
-	select d.DeadlockID
+	SELECT d.DeadlockID
 		, d.timestamp_utc
-		, p.Resource.value('(owner-list/owner/@id)[1]', 'varchar(50)') as OwnerProcessID
-		, p.Resource.value('(owner-list/owner/@mode)[1]', 'varchar(20)') as OwnerMode
-		, p.Resource.value('(waiter-list/waiter/@id)[1]', 'varchar(50)') as WaiterProcessID
-		, p.Resource.value('(waiter-list/waiter/@mode)[1]', 'varchar(20)') as WaiterMode
-	into #Resource
-	from #Deadlocks d
-	cross apply d.event_data.nodes('/event/data/value/deadlock/resource-list/keylock') as p(Resource)
+		, p.Resource.value('(owner-list/owner/@id)[1]', 'VARCHAR(50)') AS OwnerProcessID
+		, p.Resource.value('(owner-list/owner/@mode)[1]', 'VARCHAR(20)') AS OwnerMode
+		, p.Resource.value('(waiter-list/waiter/@id)[1]', 'VARCHAR(50)') AS WaiterProcessID
+		, p.Resource.value('(waiter-list/waiter/@mode)[1]', 'VARCHAR(20)') AS WaiterMode
+	INTO #Resource
+	FROM #Deadlocks d
+	CROSS apply d.event_data.nodes('/event/data/value/deadlock/resource-list/keylock') AS p(Resource)
 
-	select p.timestamp_utc
+	SELECT p.timestamp_utc
 		, p.SPID
 		, p.Line
-		, IIF(v.ProcessID is null, '', 'Victim') as Result
-		, o.OwnerMode as Owns
-		, w.WaiterMode as WaitingOn
-	from #Process p
-	join #Resource o on o.DeadlockID = p.DeadlockID and o.OwnerProcessID = p.ProcessID
-	join #Resource w on w.DeadlockID = p.DeadlockID and w.WaiterProcessID = p.ProcessID
-	left join #Victim v on v.DeadlockID = p.DeadlockID and v.ProcessID = p.ProcessID
-	order by p.DeadlockID, p.ProcessID;
-go
+		, IIF(v.ProcessID IS NULL, '', 'Victim') AS Result
+		, o.OwnerMode AS Owns
+		, w.WaiterMode AS WaitingOn
+	FROM #Process p
+	JOIN #Resource o ON o.DeadlockID = p.DeadlockID AND o.OwnerProcessID = p.ProcessID
+	JOIN #Resource w ON w.DeadlockID = p.DeadlockID AND w.WaiterProcessID = p.ProcessID
+	LEFT JOIN #Victim v ON v.DeadlockID = p.DeadlockID AND v.ProcessID = p.ProcessID
+	ORDER BY p.DeadlockID, p.ProcessID;
+GO
 
 with p as (
 	select p.object_id,
