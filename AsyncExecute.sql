@@ -49,10 +49,11 @@ go
 -- Written into by the catch block in [Async].[p_ExecuteJobStep].
 create table [Async].[ErrorLog] (
 	ErrorLogID              int not null identity constraint PK_ErrorLog primary key clustered,
-	ErrorLine               int not null, -- ERROR_LINE() from catch block.
-	ErrorNumber				int not null, -- ERROR_NUMBER() from catch block.
 	SessionNumber           int not null, -- Sequential number used in the name of the job and passed along.
 	SessionID               int not null, -- @@SPID for a job.
+	ExecutionCount			int not null, -- Loop number in [Async].[p_ExecuteJobStep].
+	ErrorNumber				int not null, -- ERROR_NUMBER() from catch block.
+	ErrorLine               int not null, -- ERROR_LINE() from catch block.
 	ErrorProcedure varchar(500)     null, -- ERROR_PROCEDURE() from catch block.
 	ErrorMessage  varchar(4000) not null, -- ERROR_MESSAGE() from catch block.
 );
@@ -176,6 +177,9 @@ as
 		BEGIN try;
 			SET @ExecutionCount += 1;
 
+			-- Let @CommandText see ExecutionCount.
+			EXEC sys.sp_set_session_context 'ExecutionCount', @ExecutionCount;
+
 			-- ================================================================
 			EXEC (@CommandText);
 			-- ================================================================
@@ -186,13 +190,14 @@ as
 			IF XACT_STATE() <> 0 ROLLBACK;
 
 			-- Record the error.
-			INSERT [Async].[ErrorLog] (ErrorLine, ErrorNumber, SessionNumber, SessionID, ErrorProcedure, ErrorMessage)
-			VALUES (ERROR_LINE(), ERROR_NUMBER(), @SessionNumber, @@SPID, ERROR_PROCEDURE(), ERROR_MESSAGE());
+			INSERT [Async].[ErrorLog] (SessionNumber, SessionID, ExecutionCount, ErrorNumber, ErrorLine, ErrorProcedure, ErrorMessage)
+			VALUES (@SessionNumber, @@SPID, @ExecutionCount, ERROR_NUMBER(), ERROR_LINE(), ERROR_PROCEDURE(), ERROR_MESSAGE());
 
 			-- Continue looping instead of rethrowing the error.
 		END catch;
 	END;
 
+	-- Prints go into the job message history.
 	PRINT CONCAT('ExecutionCount=', @ExecutionCount, '.');
 go
 
