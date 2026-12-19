@@ -41,8 +41,6 @@ create or alter proc [dbo].[p_Withdraw] as
 		where AccountID = @AccountID
 	);
 
-	WAITFOR DELAY '00:00:00.100'; -- 1/10th of a second.
-
 	update [dbo].[Balance]
 	set Amount -= @Withdrawal
 	where AccountID = @AccountID;
@@ -58,10 +56,6 @@ create or alter proc [dbo].[p_Withdraw] as
 	) < 0
 		throw 50000, 'Account overdrawn.', 1;
 go
-
-/*
-	EXEC [dbo].[p_Withdraw];
-*/
 
 EXEC [Async].[p_Execute] 'EXEC [dbo].[p_Withdraw];', 5, 10;
 
