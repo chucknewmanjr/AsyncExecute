@@ -15,17 +15,15 @@ go
 
 -- 1 billion lasts 30 withdrawals.
 insert into [dbo].[Balance] (Amount) values (1000000000); 
-go 5 -- <== Do the insert this many times.
+go 10 -- <== Do the insert this many times. That's the number of accounts.
 
 create or alter proc [dbo].[p_Withdraw] as
 	set nocount, xact_abort on;
 
-	--set transaction isolation level repeatable read;
-
 	-- Outside transaction. So locks not held 
 	-- for repeatable read or seializable.
 	declare @AccountID int = (
-		select CHECKSUM(newid()) % MAX(AccountID) + 1
+		select ABS(CHECKSUM(newid())) % MAX(AccountID) + 1
 		from [dbo].[Balance]
 	);
 
@@ -37,34 +35,37 @@ create or alter proc [dbo].[p_Withdraw] as
 	-- the account becomes overdrawn.
 	declare @Withdrawal decimal(19,2) = (
 		select Amount * 0.6
-		from [dbo].[Balance] with (updlock)
+		from [dbo].[Balance]
 		where AccountID = @AccountID
 	);
 
-	update [dbo].[Balance]
-	set Amount -= @Withdrawal
-	where AccountID = @AccountID;
+	if @Withdrawal > 0 begin;
+		update [dbo].[Balance]
+		set Amount -= @Withdrawal
+		where AccountID = @AccountID
+			and @Withdrawal > 0;
+
+		-- See if some other withdrawal snuck inbetween the select and update.
+		if (
+			select Amount
+			from [dbo].[Balance]
+			where AccountID = @AccountID
+		) < 0
+		begin;
+			throw 50000, 'Account overdrawn.', 1;
+		end;
+	end;
 
 	commit;
-
-	-- Now that the transaction has completed, let's see if
-	-- some other withdrawal snuck inbetween the select and update.
-	if (
-		select Amount
-		from [dbo].[Balance]
-		where AccountID = @AccountID
-	) < 0
-		throw 50000, 'Account overdrawn.', 1;
 go
 
-EXEC [Async].[p_Execute] 'EXEC [dbo].[p_Withdraw];', 5, 10;
+EXEC [Async].[p_Execute] 'EXEC [dbo].[p_Withdraw];', 1, 5;
 
 EXEC [Async].[p_WaitUntilDone];
 
-select * from [Async].[v_Sessions];
+select distinct SessionNumber, SessionID, ExecutionCount, ErrorNumber, ErrorLine, ErrorProcedure, ErrorMessage 
+from [Async].[ErrorLog];
 
-select * from [dbo].[Balance];
-
-
+--select * from [Async].[v_Sessions] order by SessionNumber;
 
 
