@@ -164,9 +164,9 @@ as
 		If it fails, a row is written to [Async].[ErrorLog].
 
 		EXEC [Async].[p_ExecuteJobStep] 
-			@CommandText = 'EXEC [dbo].[p_DoTheThingy];'
-			, @Seconds = 5
-			, @SessionNumber = 1;
+			@CommandText = 'EXEC [dbo].[p_DoTheThingy];',
+			@Seconds = 5,
+			@SessionNumber = 5;
 	*/
 	SET NOCOUNT, xact_abort ON;
 
@@ -177,7 +177,7 @@ as
 		BEGIN try;
 			SET @ExecutionCount += 1;
 
-			-- Let @CommandText see ExecutionCount.
+			-- @CommandText can use SESSION_CONTEXT('ExecutionCount') to retrieve the value.
 			EXEC sys.sp_set_session_context 'ExecutionCount', @ExecutionCount;
 
 			-- ================================================================
