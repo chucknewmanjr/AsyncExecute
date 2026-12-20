@@ -3,7 +3,10 @@
 It uses agent jobs to spawn sessions. The harness is all in a single script that also creates monitoring tools that write to logs.
 
 ```sql
-EXEC [Async].[p_Execute] 'EXEC [dbo].[p_Withdraw];', 1, 5;
+EXEC [Async].[p_Execute]
+		@CommandText = 'EXEC [dbo].[p_LockContentionTest];',
+		@Seconds = 5,
+		@SessionCount = 100;
 
 EXEC [Async].[p_WaitUntilDone];
 ```
