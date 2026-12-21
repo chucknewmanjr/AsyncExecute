@@ -20,7 +20,7 @@ It's useful for finding
 | **Part** | **Description** |
 | --- | --- |
 | **[Async].[p_Execute]** | Creates and starts all the jobs. |
-| **Agent Jobs** | Execute [Async].[p_ExecuteJobStep]. |
+| **Each Agent Job** | Executes [Async].[p_ExecuteJobStep]. |
 | **[Async].[p_ExecuteJobStep]** | Executes @CommandText over and over again. |
 | **[Async].[p_WaitUntilDone]** | Waits until all the jobs have completed. |
 
