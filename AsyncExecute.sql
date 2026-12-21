@@ -53,6 +53,7 @@ create table [Async].[ErrorLog] (
 	SessionID               int not null, -- @@SPID for a job.
 	ExecutionCount			int not null, -- Loop number in [Async].[p_ExecuteJobStep].
 	ErrorNumber				int not null, -- ERROR_NUMBER() from catch block.
+	ErrorType		varchar(50)     null, -- Short version of message.
 	ErrorLine               int not null, -- ERROR_LINE() from catch block.
 	ErrorProcedure varchar(500)     null, -- ERROR_PROCEDURE() from catch block.
 	ErrorMessage  varchar(4000) not null, -- ERROR_MESSAGE() from catch block.
@@ -74,7 +75,7 @@ CREATE OR ALTER PROC [Async].[p_DeleteJobs] as
 	*/
 	SET NOCOUNT, xact_abort ON;
 
-	DECLARE @JobNamePrefix sysname = 'Async TEMPORARY SESSION Job - ';
+	DECLARE @JobNamePrefix sysname = 'Async Temporary Session Job - ';
 
 	-- Build the set of delete instructions.
 	-- Cast as max so it can handle lots of jobs.
@@ -104,7 +105,7 @@ CREATE OR ALTER proc [Async].[p_CountJobsRunning] as
 	*/
 	SET NOCOUNT, xact_abort ON;
 
-	DECLARE @JobNamePrefix sysname = 'Async TEMPORARY SESSION Job - ';
+	DECLARE @JobNamePrefix sysname = 'Async Temporary Session Job - ';
 
 	RETURN (
 		SELECT COUNT(*)
@@ -136,12 +137,12 @@ BEGIN;
 		SELECT CHOOSE(
 				transaction_isolation_level + 1
 				, 'Unspecified'
-				, 'READ Uncommitted'
+				, 'Read Uncommitted'
 				, IIF(@IsRCSI = 0
-					, 'READ Committed'
-					, 'READ Committed Snapshot'
+					, 'Read Committed'
+					, 'Read Committed Snapshot'
 				)
-				, 'Repeatable READ'
+				, 'Repeatable Read'
 				, 'Serializable'
 				, 'Snapshot'
 			)
@@ -173,11 +174,13 @@ as
 	DECLARE @Start datetime2(2) = SYSDATETIME();
 	DECLARE @ExecutionCount INT = 0;
 
+	-- @CommandText can use SESSION_CONTEXT('SessionNumber') to retrieve the value.
+	EXEC sys.sp_set_session_context 'SessionNumber=', @SessionNumber;
+
 	WHILE DATEDIFF(SECOND, @Start, SYSDATETIME()) < @Seconds BEGIN;
 		BEGIN try;
 			SET @ExecutionCount += 1;
 
-			-- @CommandText can use SESSION_CONTEXT('ExecutionCount') to retrieve the value.
 			EXEC sys.sp_set_session_context 'ExecutionCount', @ExecutionCount;
 
 			-- ================================================================
@@ -190,11 +193,24 @@ as
 			IF XACT_STATE() <> 0 ROLLBACK;
 
 			-- Record the error.
-			INSERT [Async].[ErrorLog] (SessionNumber, SessionID, ExecutionCount, ErrorNumber, ErrorLine, ErrorProcedure, ErrorMessage)
-			VALUES (@SessionNumber, @@SPID, @ExecutionCount, ERROR_NUMBER(), ERROR_LINE(), ERROR_PROCEDURE(), ERROR_MESSAGE());
+			INSERT [Async].[ErrorLog] (SessionNumber, SessionID, ExecutionCount, ErrorNumber, ErrorType, ErrorLine, ErrorProcedure, ErrorMessage)
+			SELECT @SessionNumber,
+				@@SPID,
+				@ExecutionCount,
+				ERROR_NUMBER(),
+				case ERROR_NUMBER()
+					when 1205 then 'Deadlock'
+					when 2627 then 'Key Violation'
+					when 2601 then 'Unique Index Violation'
+					when 50000 then '(Custom)'
+					else ''
+				end,
+				ERROR_LINE(),
+				ERROR_PROCEDURE(),
+				ERROR_MESSAGE();
 
 			-- Continue looping instead of rethrowing the error.
-		END catch;
+		END CATCH;
 	END;
 
 	-- Prints go into the job message history.
@@ -240,7 +256,7 @@ as
 	);
 	DECLARE @JobsRunningCount SMALLINT;
 	DECLARE @SessionNumber SMALLINT;
-	DECLARE @JobNamePrefix sysname = 'Async TEMPORARY SESSION Job - ';
+	DECLARE @JobNamePrefix sysname = 'Async Temporary Session Job - ';
 	DECLARE @JobName sysname;
 	DECLARE @Command nvarchar(MAX);
 	DECLARE @DatabaseName sysname = DB_NAME();
@@ -311,7 +327,7 @@ as
 	WAITFOR DELAY '00:00:00.500';
 
 	-- Jobs are started in a separate loop so that they start closer together.
-	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Run the job FOR each SESSION.');
+	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Run the job for each session.');
 
 	TRUNCATE TABLE [Async].[ErrorLog];
 
@@ -326,7 +342,7 @@ as
 		EXEC msdb.dbo.sp_start_job @job_name = @JobName;
 	END; -- End while @SessionNumber <= @SessionCount
 
-	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'ALL started.');
+	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'All started.');
 GO
 
 CREATE OR ALTER PROC [Async].[p_WaitUntilDone]
@@ -340,7 +356,7 @@ as
 
 	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Start waiting for jobs to end.');
 
-	DECLARE @JobNamePrefix sysname = 'Async TEMPORARY SESSION Job - ';
+	DECLARE @JobNamePrefix sysname = 'Async Temporary Session Job - ';
 	DECLARE @JobsRunningCount SMALLINT = 1;
 
 	WHILE @JobsRunningCount > 0 BEGIN;
@@ -372,7 +388,7 @@ CREATE or alter view [Async].[v_Sessions] as
 	*/
 	SELECT CAST(TRIM(SUBSTRING(
 			j.[name], 
-			LEN('Async TEMPORARY SESSION Job - ') + 1, 
+			LEN('Async Temporary Session Job - ') + 1, 
 			99
 		)) AS INT) AS SessionNumber
 		, CHOOSE(h.run_status + 1
@@ -383,14 +399,15 @@ CREATE or alter view [Async].[v_Sessions] as
 			, 'In progress'
 		) AS RunStatus
 		, h.sql_severity
-		, h.[message]
-		, MSDB.DBO.AGENT_DATETIME(h.run_date, h.run_time) AS StartTime
+		, msdb.dbo.agent_datetime(h.run_date, h.run_time) AS StartTime
+		, datediff(SECOND, msdb.dbo.agent_datetime(h.run_date, h.run_time), SYSDATETIME()) AS RunSeconds2
 		, h.run_duration / 10000 * 3600 
 			+ h.run_duration % 10000 / 100 
 			* 60 + h.run_duration % 100 AS RunSeconds
+		, h.[message]
 	FROM msdb.dbo.sysjobs j
 	JOIN msdb.dbo.sysjobhistory h ON h.job_id = j.job_id
-	WHERE j.name LIKE 'Async TEMPORARY SESSION Job - %'
+	WHERE j.name LIKE 'Async Temporary Session Job - %'
 		AND step_id = 1;
 GO
 
@@ -405,14 +422,14 @@ create or alter view [Async].[v_Locks] as
 		order by TableName, IndexName, SessionID;
 	*/
 	WITH indexes AS (
-		SELECT p.hobt_id, p.OBJECT_ID, i.name AS IndexName
+		SELECT p.hobt_id, p.object_id, i.name AS IndexName
 		FROM sys.indexes i 
 		JOIN sys.partitions p
-		ON i.OBJECT_ID = p.OBJECT_ID AND i.index_id = p.index_id
+		ON i.object_id = p.object_id AND i.index_id = p.index_id
 	)
 	SELECT ISNULL(
-			OBJECT_SCHEMA_NAME(i.OBJECT_ID) + '.' + OBJECT_NAME(i.OBJECT_ID),
-			OBJECT_SCHEMA_NAME(o.OBJECT_ID) + '.' + OBJECT_NAME(o.OBJECT_ID)
+			OBJECT_SCHEMA_NAME(i.object_id) + '.' + OBJECT_NAME(i.object_id),
+			OBJECT_SCHEMA_NAME(o.object_id) + '.' + OBJECT_NAME(o.object_id)
 		) AS TableName
 		, i.IndexName
 		, l.request_session_id AS SessionID
@@ -421,15 +438,15 @@ create or alter view [Async].[v_Locks] as
 		, COUNT(*) AS Occurs
 		, t.blocking_session_id AS BlockingSessionID
 	FROM sys.dm_tran_locks l
-	LEFT JOIN sys.objects o ON o.OBJECT_ID = l.resource_associated_entity_id -- OBJECT
+	LEFT JOIN sys.objects o ON o.object_id = l.resource_associated_entity_id -- OBJECT
 	LEFT JOIN indexes i ON i.hobt_id = l.resource_associated_entity_id -- KEY, PAGE
 	LEFT JOIN sys.dm_os_waiting_tasks t ON t.resource_address = l.lock_owner_address
 	WHERE resource_database_id = DB_ID()
 	GROUP BY l.resource_type
 		, l.request_mode
 		, l.request_session_id
-		, o.OBJECT_ID
-		, i.OBJECT_ID
+		, o.object_id
+		, i.object_id
 		, i.IndexName
 		, t.blocking_session_id;
 GO
