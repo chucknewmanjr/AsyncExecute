@@ -15,8 +15,7 @@ It's useful for finding
 - Blocking caused by lock and latch contention.
 - Deadlocks and retry logic.
 - Race conditions.
-- Read and write phenomena or concurrency anomalies like dirty or phantom reads.
-
+- Read phenomena like dirty or phantom reads.
 
 | **Part** | **Description** |
 | --- | --- |
