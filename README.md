@@ -10,6 +10,12 @@ EXEC [Async].[p_Execute]
 
 EXEC [Async].[p_WaitUntilDone];
 ```
+It's useful for finding
+- Blocking caused by lock and latch contention.
+- Deadlocks and retry logic.
+- Race conditions.
+- Read and write phenomena or concurrency anomalies like dirty or phantom reads.
+- 
 
 | **Part** | **Description** |
 | --- | --- |
