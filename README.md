@@ -2,6 +2,7 @@
 ## A SQL native high-concurrency stress-test harness
 It uses agent jobs to spawn sessions. The harness is all in a single script that also creates monitoring tools that write to logs.
 
+## Example
 ```sql
 EXEC [Async].[p_Execute]
 		@CommandText = 'EXEC [dbo].[p_LockContentionTest];',
@@ -10,11 +11,16 @@ EXEC [Async].[p_Execute]
 
 EXEC [Async].[p_WaitUntilDone];
 ```
+It's useful for finding
+- Blocking caused by lock and latch contention.
+- Deadlocks and retry logic.
+- Race conditions.
+- Read phenomena like dirty or phantom reads.
 
 | **Part** | **Description** |
 | --- | --- |
 | **[Async].[p_Execute]** | Creates and starts all the jobs. |
-| **Agent Jobs** | Execute [Async].[p_ExecuteJobStep]. |
+| **Each Agent Job** | Executes [Async].[p_ExecuteJobStep]. |
 | **[Async].[p_ExecuteJobStep]** | Executes @CommandText over and over again. |
 | **[Async].[p_WaitUntilDone]** | Waits until all the jobs have completed. |
 
