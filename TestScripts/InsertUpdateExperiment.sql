@@ -43,22 +43,13 @@ go
 EXEC [Async].[p_Execute] 
 	@CommandText = 'EXEC [dbo].[p_PerformTransactions];'
 	, @Seconds = 5
-	, @SessionCount = 50
+	, @SessionCount = 50;
 
 exec [Async].[p_WaitUntilDone];
 
-with e as (
-	select ErrorLine, 
-		case 
-			when ErrorMessage like '%Violation of UNIQUE KEY %' then 'UNIQUE KEY Violation'
-			when ErrorMessage like '%deadlocked%' then 'deadlocked'
-			else 'Other'
-		end as ErrorType -- select *
-	from [Async].[ErrorLog]
-)
-select ErrorLine, ErrorType, COUNT(*) as ErrorCount
-from e
-group by ErrorLine, ErrorType;
+select ErrorNumber, ErrorType, ErrorLine, ErrorProcedure, count(*) as ErrorCount
+from [Async].[ErrorLog]
+group by ErrorNumber, ErrorType, ErrorLine, ErrorProcedure;
 
 select COUNT(*) as TotalInserts, SUM(Occurred - 1) as TotalUpdates -- select *
 from [dbo].[Transaction];
