@@ -48,15 +48,17 @@ go
 
 -- Written into by the catch block in [Async].[p_ExecuteJobStep].
 create table [Async].[ErrorLog] (
-	ErrorLogID              int not null identity constraint PK_ErrorLog primary key clustered,
-	SessionNumber           int not null, -- Sequential number used in the name of the job and passed along.
-	SessionID               int not null, -- @@SPID for a job.
-	ExecutionCount			int not null, -- Loop number in [Async].[p_ExecuteJobStep].
-	ErrorNumber				int not null, -- ERROR_NUMBER() from catch block.
-	ErrorType		varchar(50)     null, -- Short version of message.
+	ErrorLogID              int not null identity,
+	SessionNumber      smallint not null, -- Sequential number used in the name of the job and passed along.
+	SessionID          smallint not null, -- @@SPID for a job.
+	ExecutionCount          int not null, -- Loop number in [Async].[p_ExecuteJobStep].
+	ErrorNumber             int not null, -- ERROR_NUMBER() from catch block.
+	ErrorType       varchar(50)     null, -- Short version of message.
 	ErrorLine               int not null, -- ERROR_LINE() from catch block.
 	ErrorProcedure varchar(500)     null, -- ERROR_PROCEDURE() from catch block.
 	ErrorMessage  varchar(4000) not null, -- ERROR_MESSAGE() from catch block.
+	-- Putting SessionNumber first might avoid latch contention.
+	constraint PK_ErrorLog primary key clustered (SessionNumber, ErrorLogID)
 );
 go
 
@@ -171,14 +173,15 @@ as
 	*/
 	SET NOCOUNT, xact_abort ON;
 
-	DECLARE @Start datetime2(2) = SYSDATETIME();
+	-- @CommandText can use cast(SESSION_CONTEXT(N'SessionNumber') as int) to retrieve the value.
+	EXEC sys.sp_set_session_context 'SessionNumber', @SessionNumber;
+
 	DECLARE @ExecutionCount INT = 0;
+	DECLARE @Start datetime2(4) = SYSDATETIME();
+	declare @Finish datetime2(4) = dateadd(second, @Seconds, @Start)
 
-	-- @CommandText can use SESSION_CONTEXT('SessionNumber') to retrieve the value.
-	EXEC sys.sp_set_session_context 'SessionNumber=', @SessionNumber;
-
-	WHILE DATEDIFF(SECOND, @Start, SYSDATETIME()) < @Seconds BEGIN;
-		BEGIN try;
+	WHILE SYSDATETIME() < @Finish BEGIN;
+		BEGIN TRY;
 			SET @ExecutionCount += 1;
 
 			EXEC sys.sp_set_session_context 'ExecutionCount', @ExecutionCount;
@@ -187,8 +190,8 @@ as
 			EXEC (@CommandText);
 			-- ================================================================
 
-		END try
-		BEGIN catch;
+		END TRY
+		BEGIN CATCH;
 			-- Rollback just in case ... but only if you can.
 			IF XACT_STATE() <> 0 ROLLBACK;
 
@@ -213,8 +216,14 @@ as
 		END CATCH;
 	END;
 
-	-- Prints go into the job message history.
-	PRINT CONCAT('ExecutionCount=', @ExecutionCount, '.');
+	declare @RunSeconds real = round(datediff(MILLISECOND, @Start, SYSDATETIME()) / 1e3, 3)
+
+	-- Prints go into msdb.dbo.sysjobhistory message.
+	PRINT CONCAT(
+		'ExecutionCount= ', @ExecutionCount, 
+		' Start= ', FORMAT(@Start, 'H:mm:ss.fff'), 
+		' Seconds= ', @RunSeconds, ' '
+	);
 go
 
 create or alter proc [Async].[p_Execute]
@@ -329,7 +338,7 @@ as
 	-- Jobs are started in a separate loop so that they start closer together.
 	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Run the job for each session.');
 
-	TRUNCATE TABLE [Async].[ErrorLog];
+	TRUNCATE TABLE [Async].[ErrorLog]; -- Starting over! Is that OK?
 
 	SET @SessionNumber = 0;
 
@@ -386,29 +395,47 @@ CREATE or alter view [Async].[v_Sessions] as
 		cross apply string_split(m.message, '~') v
 		where TRY_CAST(v.value as int) is not null;
 	*/
-	SELECT CAST(TRIM(SUBSTRING(
-			j.[name], 
-			LEN('Async Temporary Session Job - ') + 1, 
-			99
-		)) AS INT) AS SessionNumber
-		, CHOOSE(h.run_status + 1
-			, 'Failed'
-			, 'Succeeded'
-			, 'Retry'
-			, 'Canceled'
-			, 'In progress'
-		) AS RunStatus
-		, h.sql_severity
-		, msdb.dbo.agent_datetime(h.run_date, h.run_time) AS StartTime
-		, datediff(SECOND, msdb.dbo.agent_datetime(h.run_date, h.run_time), SYSDATETIME()) AS RunSeconds2
-		, h.run_duration / 10000 * 3600 
-			+ h.run_duration % 10000 / 100 
-			* 60 + h.run_duration % 100 AS RunSeconds
-		, h.[message]
-	FROM msdb.dbo.sysjobs j
-	JOIN msdb.dbo.sysjobhistory h ON h.job_id = j.job_id
-	WHERE j.name LIKE 'Async Temporary Session Job - %'
-		AND step_id = 1;
+	with 
+		history as (
+			SELECT CAST(TRIM(SUBSTRING(
+					j.[name], 
+					LEN('Async Temporary Session Job - ') + 1
+				)) AS INT) AS SessionNumber
+				, CHOOSE(h.run_status + 1
+					, 'Failed'
+					, 'Succeeded'
+					, 'Retry'
+					, 'Canceled'
+					, 'In progress'
+				) AS RunStatus
+				, h.sql_severity
+				, msdb.dbo.agent_datetime(h.run_date, h.run_time) AS JobStart
+				, h.run_duration / 10000 * 3600 
+					+ h.run_duration % 10000 / 100 
+					* 60 + h.run_duration % 100 AS JobSeconds
+				, h.[message]
+			FROM msdb.dbo.sysjobs j
+			JOIN msdb.dbo.sysjobhistory h ON h.job_id = j.job_id
+			WHERE j.name LIKE 'Async Temporary Session Job - %'
+				AND step_id = 1
+		),
+		parsings as (
+			-- Split the message to values out. They come from print statements in p_ExecuteJobStep.
+			-- Also use LAG() to put the values next to their labels.
+			select *
+				, LAG([value]) over (partition by SessionNumber order by ordinal) as [Label]
+			from history
+			cross apply string_split([message], ' ', 1)
+		)
+	select SessionNumber
+		, RunStatus
+		, sql_severity
+		, try_cast(max(iif([label] = 'ExecutionCount=', value, null)) as int) as ExecutionCount
+		, isnull(max(iif([label] = 'Start=', value, null)), JobStart) as [Start]
+		, isnull(try_cast(max(iif([label] = 'Seconds=', value, null)) as real), JobSeconds) as [Seconds]
+		, [message]
+	from parsings
+	group by SessionNumber, RunStatus, sql_severity, JobStart, JobSeconds, [message];
 GO
 
 create or alter view [Async].[v_Locks] as
