@@ -493,7 +493,11 @@ create or alter proc [Async].[p_GetDeadlocks] @MinutesAgo int = 60 as
 
 	-- Strip the outer <event> wrapper so the XML is .xdl-ready.
 	SELECT IDENTITY(int) AS DeadlockID,
-		CAST(timestamp_utc AS datetime2(4)) AS DeadlockTimeUTC,
+		DATEADD(
+			minute, 
+			DATEDIFF(minute, SYSUTCDATETIME(), SYSDATETIME()), 
+			CAST(timestamp_utc AS datetime2(4))
+		) AS DeadlockTime,
 		CAST(event_data AS xml).query('/event/data[@name="xml_report"]/value/deadlock') AS XmlReport
 	INTO #RawEvents
 	FROM sys.fn_xe_file_target_read_file(N'system_health*.xel', NULL, NULL, NULL)
@@ -502,7 +506,7 @@ create or alter proc [Async].[p_GetDeadlocks] @MinutesAgo int = 60 as
 
 	-- Shred sessions, both victims and survivers.
 	SELECT e.DeadlockID
-		, e.DeadlockTimeUTC
+		, e.DeadlockTime
 		, e.XmlReport
 		, p.node.value('@id', 'varchar(50)') AS ProcID
 		, p.node.value('@spid', 'int') AS SessionID
@@ -542,7 +546,7 @@ create or alter proc [Async].[p_GetDeadlocks] @MinutesAgo int = 60 as
 	-- Output a row for each deadlock and session.
 	-- Resources, granted and requested, are strung together as individual columns.
 	SELECT s.DeadlockID,
-		FORMAT(s.DeadlockTimeUTC, 'HH:mm:ss.ffff') as DeadlockTimeUTC,
+		FORMAT(s.DeadlockTime, 'HH:mm:ss.fff') as DeadlockTime,
 		s.SessionID,
 		IIF(
 			s.XmlReport.exist('/deadlock/victim-list/victimProcess[@id=sql:column("s.ProcID")]') = 1, 
