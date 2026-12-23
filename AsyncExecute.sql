@@ -56,6 +56,7 @@ create table [Async].[ErrorLog] (
 	ErrorType       varchar(50)     null, -- Short version of message.
 	ErrorLine               int not null, -- ERROR_LINE() from catch block.
 	ErrorProcedure varchar(500)     null, -- ERROR_PROCEDURE() from catch block.
+	OccurDate      datetime2(2) not null, 
 	ErrorMessage  varchar(4000) not null, -- ERROR_MESSAGE() from catch block.
 	-- Putting SessionNumber first might avoid latch contention.
 	constraint PK_ErrorLog primary key clustered (SessionNumber, ErrorLogID)
@@ -196,7 +197,7 @@ as
 			IF XACT_STATE() <> 0 ROLLBACK;
 
 			-- Record the error.
-			INSERT [Async].[ErrorLog] (SessionNumber, SessionID, ExecutionCount, ErrorNumber, ErrorType, ErrorLine, ErrorProcedure, ErrorMessage)
+			INSERT [Async].[ErrorLog] (SessionNumber, SessionID, ExecutionCount, ErrorNumber, ErrorType, ErrorLine, ErrorProcedure, OccurDate, ErrorMessage)
 			SELECT @SessionNumber,
 				@@SPID,
 				@ExecutionCount,
@@ -210,6 +211,7 @@ as
 				end,
 				ERROR_LINE(),
 				ERROR_PROCEDURE(),
+				SYSDATETIME(),
 				ERROR_MESSAGE();
 
 			-- Continue looping instead of rethrowing the error.
@@ -431,8 +433,8 @@ CREATE or alter view [Async].[v_Sessions] as
 		, RunStatus
 		, sql_severity
 		, try_cast(max(iif([label] = 'ExecutionCount=', value, null)) as int) as ExecutionCount
-		, isnull(max(iif([label] = 'Start=', value, null)), JobStart) as [Start]
-		, isnull(try_cast(max(iif([label] = 'Seconds=', value, null)) as real), JobSeconds) as [Seconds]
+		, ISNULL(max(iif([label] = 'Start=', value, null)), JobStart) as [Start]
+		, ISNULL(try_cast(max(iif([label] = 'Seconds=', value, null)) as real), JobSeconds) as [Seconds]
 		, [message]
 	from parsings
 	group by SessionNumber, RunStatus, sql_severity, JobStart, JobSeconds, [message];
@@ -455,8 +457,8 @@ create or alter view [Async].[v_Locks] as
 		ON i.object_id = p.object_id AND i.index_id = p.index_id
 	)
 	SELECT ISNULL(
-			OBJECT_SCHEMA_NAME(i.object_id) + '.' + OBJECT_NAME(i.object_id),
-			OBJECT_SCHEMA_NAME(o.object_id) + '.' + OBJECT_NAME(o.object_id)
+			CONCAT_WS('.', OBJECT_SCHEMA_NAME(i.object_id), OBJECT_NAME(i.object_id)),
+			CONCAT_WS('.', OBJECT_SCHEMA_NAME(o.object_id), OBJECT_NAME(o.object_id))
 		) AS TableName
 		, i.IndexName
 		, l.request_session_id AS SessionID
@@ -486,71 +488,90 @@ create or alter proc [Async].[p_GetDeadlocks] @MinutesAgo int = 60 as
 		SSMS > Management > Extended Events > Sessions > system_health > event_file.
 
 		EXEC [Async].[p_GetDeadlocks] 20;
-
-		===== ADVICE =====
-		This procedure parses keylock resources from system_health. Expanding that 
-		XML XPath to resource-list / * (instead of just keylock) will ensure it also 
-		catches page locks (pagelock), object locks (objectlock), and parallelism 
-		deadlocks (exchangeEvent).
 	*/
-	SET NOCOUNT, xact_abort ON;
+	SET NOCOUNT, XACT_ABORT ON;
 
-	SELECT IDENTITY(INT) AS DeadlockID
-		, CAST(timestamp_utc AS datetime2(2)) AS timestamp_utc
-		, CAST(event_data AS xml) AS event_data
-	INTO #Deadlocks
+	-- Strip the outer <event> wrapper so the XML is .xdl-ready.
+	SELECT IDENTITY(int) AS DeadlockID,
+		CAST(timestamp_utc AS datetime2(4)) AS DeadlockTimeUTC,
+		CAST(event_data AS xml).query('/event/data[@name="xml_report"]/value/deadlock') AS XmlReport
+	INTO #RawEvents
 	FROM sys.fn_xe_file_target_read_file(N'system_health*.xel', NULL, NULL, NULL)
-	WHERE OBJECT_NAME = 'xml_deadlock_report'
-		AND CAST(timestamp_utc AS datetime2(7)) > DATEADD(MINUTE, -@MinutesAgo, SYSUTCDATETIME())
-	ORDER BY timestamp_utc DESC;
+	WHERE object_name = 'xml_deadlock_report'
+		AND timestamp_utc > DATEADD(MINUTE, -@MinutesAgo, SYSUTCDATETIME());
 
-	SELECT d.DeadlockID
-		, d.timestamp_utc
-		, p.Process.value('@id', 'VARCHAR(50)') AS ProcessID
-	INTO #Victim
-	FROM #Deadlocks d
-	CROSS apply d.event_data.nodes('/event/data/value/deadlock/victim-list/victimProcess') AS p(Process)
+	-- Shred sessions, both victims and survivers.
+	SELECT e.DeadlockID
+		, e.DeadlockTimeUTC
+		, e.XmlReport
+		, p.node.value('@id', 'varchar(50)') AS ProcID
+		, p.node.value('@spid', 'int') AS SessionID
+		, p.node.value('@isolationlevel', 'varchar(50)') AS IsolationLevel
+		, p.node.value('(executionStack/frame/@line)[1]', 'int') AS Line
+		, ISNULL(
+			p.node.value('(executionStack/frame)[1]', 'nvarchar(max)'), 
+			p.node.value('(inputbuf)[1]', 'nvarchar(max)')
+		) AS SQLText
+	INTO #SessionNodes
+	FROM #RawEvents e
+	CROSS APPLY e.XmlReport.nodes('/deadlock/process-list/process') AS p(node);
 
-	SELECT d.DeadlockID
-		, d.timestamp_utc
-		, p.Process.value('@spid', 'INT') AS SPID
-		, p.Process.value('@id', 'VARCHAR(50)') AS ProcessID
-		, p.Process.value('(executionStack/frame/@line)[1]', 'INT') AS Line
-	INTO #Process
-	FROM #Deadlocks d
-	CROSS apply d.event_data.nodes('/event/data/value/deadlock/process-list/process') AS p(Process)
+	-- Shred resources, both granted and requested.
+	SELECT e.DeadlockID,
+		r.node.value('local-name(.)', 'varchar(30)') AS LockType,
+		COALESCE(
+			(
+				SELECT TOP 1 CONCAT_WS('.', OBJECT_SCHEMA_NAME(pt.object_id), OBJECT_NAME(pt.object_id))
+				FROM sys.partitions pt
+				WHERE pt.hobt_id = r.node.value('@associatedObjectId', 'bigint')
+			),
+			CONCAT_WS(
+				'.', 
+				OBJECT_SCHEMA_NAME(TRY_CAST(r.node.value('@associatedObjectId', 'bigint') AS int)), 
+				OBJECT_NAME(TRY_CAST(r.node.value('@associatedObjectId', 'bigint') AS int))
+			)
+		) AS ObjectName,
+		r.node.value('(owner-list/owner/@id)[1]', 'varchar(50)') AS OwnerID,
+		r.node.value('(owner-list/owner/@mode)[1]', 'varchar(20)') AS OwnerMode,
+		r.node.value('(waiter-list/waiter/@id)[1]', 'varchar(50)') AS WaiterID,
+		r.node.value('(waiter-list/waiter/@mode)[1]', 'varchar(20)') AS WaiterMode
+	INTO #LockNodes
+	FROM #RawEvents e
+	CROSS APPLY e.XmlReport.nodes('/deadlock/resource-list/*') AS r(node);
 
-	--SELECT d.*, p.Process.query('.')
-	--FROM #Deadlocks d
-	--CROSS apply d.event_data.nodes('/event/data/value/deadlock/resource-list/keylock') AS p(Process)
-
-	SELECT d.DeadlockID
-		, d.timestamp_utc
-		, p.Resource.value('(owner-list/owner/@id)[1]', 'VARCHAR(50)') AS OwnerProcessID
-		, p.Resource.value('(owner-list/owner/@mode)[1]', 'VARCHAR(20)') AS OwnerMode
-		, p.Resource.value('(waiter-list/waiter/@id)[1]', 'VARCHAR(50)') AS WaiterProcessID
-		, p.Resource.value('(waiter-list/waiter/@mode)[1]', 'VARCHAR(20)') AS WaiterMode
-	INTO #Resource
-	FROM #Deadlocks d
-	CROSS apply d.event_data.nodes('/event/data/value/deadlock/resource-list/keylock') AS p(Resource)
-
-	SELECT p.timestamp_utc
-		, p.SPID
-		, p.Line
-		, IIF(v.ProcessID IS NULL, '', 'Victim') AS Result
-		, o.OwnerMode AS Owns
-		, w.WaiterMode AS WaitingOn
-	FROM #Process p
-	JOIN #Resource o ON o.DeadlockID = p.DeadlockID AND o.OwnerProcessID = p.ProcessID
-	JOIN #Resource w ON w.DeadlockID = p.DeadlockID AND w.WaiterProcessID = p.ProcessID
-	LEFT JOIN #Victim v ON v.DeadlockID = p.DeadlockID AND v.ProcessID = p.ProcessID
-	ORDER BY p.DeadlockID, p.ProcessID;
+	-- Output a row for each deadlock and session.
+	-- Resources, granted and requested, are strung together as individual columns.
+	SELECT s.DeadlockID,
+		FORMAT(s.DeadlockTimeUTC, 'HH:mm:ss.ffff') as DeadlockTimeUTC,
+		s.SessionID,
+		IIF(
+			s.XmlReport.exist('/deadlock/victim-list/victimProcess[@id=sql:column("s.ProcID")]') = 1, 
+			'Victim', 
+			''
+		) AS [Status],
+		ISNULL(o.Granted, '(none)') as Granted,
+		w.Requesting,
+		LEFT(s.IsolationLevel, CHARINDEX(' (', s.IsolationLevel + ' (') - 1) as IsolationLevel,
+		s.Line,
+		s.SQLText
+	FROM #SessionNodes s
+	OUTER APPLY (
+		SELECT STRING_AGG(CONCAT(LockType, ':', ObjectName, '(', OwnerMode, ')'), ', ') AS Granted 
+		FROM #LockNodes l 
+		WHERE l.DeadlockID = s.DeadlockID AND l.OwnerID = s.ProcID
+	) o
+	OUTER APPLY (
+		SELECT STRING_AGG(CONCAT(LockType, ':', ObjectName, '(', WaiterMode, ')'), ', ') AS Requesting 
+		FROM #LockNodes l 
+		WHERE l.DeadlockID = s.DeadlockID AND l.WaiterID = s.ProcID
+	) w
+	ORDER BY s.DeadlockID DESC, [Status] DESC, s.SessionID;
 GO
 
 with p as (
 	select p.object_id,
 		STRING_AGG(concat(
-			isnull(nullif(p.name, ''), '(return value)'), ' ',
+			ISNULL(nullif(p.name, ''), '(return value)'), ' ',
 			TYPE_NAME(p.user_type_id),
 			p.max_length
 		), ', ') within group (order by p.parameter_id) as Parameters
