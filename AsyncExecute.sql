@@ -446,6 +446,8 @@ create or alter view [Async].[v_Locks] as
 		Call it while the sessions are running.
 		So between Execute and WaitUntilDone.
 
+		WAITFOR DELAY '00:00:01.000';
+
 		select * 
 		from [Async].[v_Locks]
 		order by TableName, IndexName, SessionID;
@@ -456,9 +458,10 @@ create or alter view [Async].[v_Locks] as
 		JOIN sys.partitions p
 		ON i.object_id = p.object_id AND i.index_id = p.index_id
 	)
-	SELECT ISNULL(
-			CONCAT_WS('.', OBJECT_SCHEMA_NAME(i.object_id), OBJECT_NAME(i.object_id)),
-			CONCAT_WS('.', OBJECT_SCHEMA_NAME(o.object_id), OBJECT_NAME(o.object_id))
+	SELECT
+		CONCAT_WS('.', 
+			OBJECT_SCHEMA_NAME(isnull(i.object_id, o.object_id)), 
+			OBJECT_NAME(isnull(i.object_id, o.object_id))
 		) AS TableName
 		, i.IndexName
 		, l.request_session_id AS SessionID
@@ -468,9 +471,11 @@ create or alter view [Async].[v_Locks] as
 		, t.blocking_session_id AS BlockingSessionID
 	FROM sys.dm_tran_locks l
 	LEFT JOIN sys.objects o ON o.object_id = l.resource_associated_entity_id -- OBJECT
-	LEFT JOIN indexes i ON i.hobt_id = l.resource_associated_entity_id -- KEY, PAGE
+	LEFT JOIN indexes i ON i.hobt_id = l.resource_associated_entity_id -- KEY, PAGE, RID, HOBT
 	LEFT JOIN sys.dm_os_waiting_tasks t ON t.resource_address = l.lock_owner_address
 	WHERE resource_database_id = DB_ID()
+		and l.resource_type <> 'DATABASE'
+		AND isnull(i.object_id, o.object_id) not in (OBJECT_ID('Async.v_Locks'), OBJECT_ID('sys.sysschobjs'))
 	GROUP BY l.resource_type
 		, l.request_mode
 		, l.request_session_id
