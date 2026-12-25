@@ -206,6 +206,7 @@ as
 					when 1205 then 'Deadlock'
 					when 2627 then 'Key Violation'
 					when 2601 then 'Unique Index Violation'
+					when 3960 then 'Snapshot Update Conflict'
 					when 50000 then '(Custom)'
 					else ''
 				end,
