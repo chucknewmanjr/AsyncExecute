@@ -14,13 +14,12 @@ create or alter proc [dbo].[p_PerformTransactions] as
 	set nocount, xact_abort on;
 
 	create table #Data (
-		TransactionCode int not null primary key clustered,
+		TransactionCode int not null,
 	);
 
 	INSERT #Data WITH (TABLOCKX) (TransactionCode)
 	SELECT DISTINCT TOP (100) CHECKSUM(NEWID()) % 10000 AS TransactionCode
-	FROM GENERATE_SERIES(1, 105)
-	ORDER BY TransactionCode;
+	FROM GENERATE_SERIES(1, 105);
 
 	begin tran;
 
