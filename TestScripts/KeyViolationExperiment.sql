@@ -14,12 +14,13 @@ create or alter proc [dbo].[p_PerformTransactions] as
 	set nocount, xact_abort on;
 
 	create table #Data (
-		TransactionCode int not null,
+		TransactionCode int not null primary key clustered,
 	);
 
-	insert #Data with (tablockx) (TransactionCode)
-	SELECT CHECKSUM(newid()) % 10000
-	FROM GENERATE_SERIES(1, 100);
+	INSERT #Data WITH (TABLOCKX) (TransactionCode)
+	SELECT DISTINCT TOP (100) CHECKSUM(NEWID()) % 10000 AS TransactionCode
+	FROM GENERATE_SERIES(1, 105)
+	ORDER BY TransactionCode;
 
 	begin tran;
 
@@ -42,7 +43,7 @@ go
 
 EXEC [Async].[p_Execute] 
 	@CommandText = 'EXEC [dbo].[p_PerformTransactions];'
-	, @Seconds = 5
+	, @Seconds = 10
 	, @SessionCount = 50;
 
 exec [Async].[p_WaitUntilDone];
