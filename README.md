@@ -63,6 +63,25 @@ sequenceDiagram
 
 # Featurs
 ## [Async].[ErrorLog]
-asdfg
-## [Async].[v_Sessions]
-asgf
+This table holds the errors that occur during execution. The table gets truncated at the start.
+### Columns
+- ErrorLogID - identity
+- SessionNumber - Sequential number used in the name of the jobs
+- SessionID - @@SPID
+- ExecutionCount - Loop number
+- ErrorNumber - ERROR_NUMBER()
+- ErrorType - Short version of message.
+- ErrorLine - ERROR_LINE()
+- ErrorProcedure - ERROR_PROCEDURE()
+- OccurDate
+- ErrorMessage - ERROR_MESSAGE()
+
+The [Async].[p_ExecuteJobStep] proc catches errors and writes them to this table.
+### [Async].[v_Sessions]
+		This view returns a row for each job/session with 6 columns:
+			- SessionNumber - It's cut from the job name.
+			- RunStatus - 5 text values. It's usually Succeeded or Failed.
+			- sql_severity - Severity number of SQL Server error. Usually zero.
+			- message - From print statements and error messages.
+			- StartTime
+			- RunSeconds
