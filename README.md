@@ -21,10 +21,10 @@ It's useful for finding:
 - Read phenomena like dirty or phantom reads
 
 # Features
-- [[Async].[ErrorLog]](#[Async].[ErrorLog])
-- [[Async].[v_Sessions]](#[Async].[v_Sessions])
-- [[Async].[p_DeleteJobs]](#[Async].[p_DeleteJobs])
-- [[Async].[v_Locks]](#[Async].[v_Locks])
+- [[Async].[ErrorLog]](#[Async].[ErrorLog]) - Error table
+- [[Async].[v_Sessions]](#[Async].[v_Sessions]) - A report on all the jobs
+- [[Async].[p_DeleteJobs]](#[Async].[p_DeleteJobs]) - Clean up all the jobs
+- [[Async].[v_Locks]](#[Async].[v_Locks]) - Like sp_locks and sys.dm_tran_locks except friendlier
 - [[Async].[p_GetDeadlocks]](#[Async].[p_GetDeadlocks])
 - [[Async].[f_IsolationLevel]](#asyncf_isolationlevel)
 - [#CommandText placeholders](#commandtext-placeholders)
