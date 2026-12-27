@@ -28,6 +28,17 @@ It's useful for finding:
 
 ## [Async].[ErrorLog]
 This table holds the errors that occur during execution. The table gets truncated at the start.
+### Example
+```sql
+EXEC [Async].[p_Execute]
+		@CommandText = 'EXEC [dbo].[p_LockContentionTest];',
+		@Seconds = 5,
+		@SessionCount = 100;
+
+EXEC [Async].[p_WaitUntilDone];
+
+EXEC [Async].[ErrorLog];
+```
 ### Columns
 - **ErrorLogID** - identity
 - **SessionNumber** - Sequential number used in the name of the jobs
@@ -42,6 +53,19 @@ This table holds the errors that occur during execution. The table gets truncate
 
 ## [Async].[v_Sessions]
 This view returns a row for each job/session.
+### Example
+```sql
+EXEC [Async].[p_Execute]
+		@CommandText = 'EXEC [dbo].[p_LockContentionTest];',
+		@Seconds = 5,
+		@SessionCount = 100;
+
+EXEC [Async].[p_WaitUntilDone];
+
+EXEC [Async].[ErrorLog];
+
+EXEC [Async].[v_Sessions];
+```
 ### Columns
 * **SessionNumber** - It's cut from the job name.
 * **RunStatus** - 5 text values. It's usually Succeeded or Failed.
@@ -52,6 +76,21 @@ This view returns a row for each job/session.
 
 ## [Async].[p_DeleteJobs]
 This proc cleans up all the jobs.
+### Example
+```sql
+EXEC [Async].[p_Execute]
+		@CommandText = 'EXEC [dbo].[p_LockContentionTest];',
+		@Seconds = 5,
+		@SessionCount = 100;
+
+EXEC [Async].[p_WaitUntilDone];
+
+EXEC [Async].[ErrorLog];
+
+EXEC [Async].[v_Sessions];
+
+EXEC [Async].[p_DeleteJobs];
+```
 
 ## [Async].[v_Locks]
 This view is similar to sp_locks or sys.dm_tran_locks except friendlier.
@@ -76,6 +115,7 @@ EXEC [Async].[p_WaitUntilDone];
 - Mode
 - Occurs
 - BlockingSessionID
+
 
 
 # How it functions
