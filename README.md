@@ -29,6 +29,7 @@ It's useful for finding:
 - [[Async].[f_IsolationLevel]()](#[Async].[f_IsolationLevel]())
 - [@CommandText placeholders[(#@CommandText placeholders)
 - [SessionNumber](#SessionNumber)
+- [ExecutionCount](#ExecutionCount)
   
 
 ## [Async].[ErrorLog]
