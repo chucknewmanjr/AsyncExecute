@@ -26,8 +26,8 @@ It's useful for finding:
 - [[Async].[p_DeleteJobs]](#[Async].[p_DeleteJobs])
 - [[Async].[v_Locks]](#[Async].[v_Locks])
 - [[Async].[p_GetDeadlocks]](#[Async].[p_GetDeadlocks])
-- [[Async].[f_IsolationLevel]()](#[Async].[f_IsolationLevel]())
-- [@CommandText placeholders[(#@CommandText placeholders)
+- [[Async].[f_IsolationLevel]](#[Async].[f_IsolationLevel])
+- [CommandText placeholders[(#CommandText placeholders)
 - [SessionNumber](#SessionNumber)
 - [ExecutionCount](#ExecutionCount)
   
