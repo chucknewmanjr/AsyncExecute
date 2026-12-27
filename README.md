@@ -150,8 +150,9 @@ EXEC [Async].[p_GetDeadlocks] @MinutesAgo = 5;
 
 ## [Async].[f_IsolationLevel]
 This scalar function returns text describing the current transaction isolation level.
-
-`select [Async].[f_IsolationLevel]();`
+```sql
+select [Async].[f_IsolationLevel]();
+```
 ### Return values:
 - Unspecified
 - Read Uncommitted
@@ -188,16 +189,14 @@ group by SessionNumber, RunStatus, ExecutionCount, [Start], [Seconds], (ordinal 
 
 ## SessionNumber
 Unlike SessionID or SPIDs, SessionNumbers are sequential. Each job gets a SessionNumber. That number is in the ErrorLog table and v_Sessions. The code in @CommandText can retrieve that number 2 ways. Either as a placeholder in the @CommandText as described above or as a SESSION_CONTEXT.
-### Example
 ```sql
-	declare @SessionNumber int = cast(SESSION_CONTEXT(N'SessionNumber') as int);
+declare @SessionNumber int = cast(SESSION_CONTEXT(N'SessionNumber') as int);
 ```
 
 ## ExecutionCount
 Each execution of @CommandText within a session gets a sequensial count named ExecutionCount. It's in the ErrorLog table as a total. Each job gets a SessionNumber. The code in @CommandText can retrieve that number 2 ways. Either as a placeholder in the @CommandText as described above or as a SESSION_CONTEXT.
-### Example
 ```sql
-	declare @ExecutionCount int = cast(SESSION_CONTEXT(N'ExecutionCount') as int);
+declare @ExecutionCount int = cast(SESSION_CONTEXT(N'ExecutionCount') as int);
 ```
 
 # How it all functions
