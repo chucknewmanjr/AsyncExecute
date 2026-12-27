@@ -529,17 +529,10 @@ create or alter proc [Async].[p_GetDeadlocks] @MinutesAgo int = 60 as
 	-- Shred resources, both granted and requested.
 	SELECT e.DeadlockID,
 		r.node.value('local-name(.)', 'varchar(30)') AS LockType,
-		COALESCE(
-			(
-				SELECT TOP 1 CONCAT_WS('.', OBJECT_SCHEMA_NAME(pt.object_id), OBJECT_NAME(pt.object_id))
-				FROM sys.partitions pt
-				WHERE pt.hobt_id = r.node.value('@associatedObjectId', 'bigint')
-			),
-			CONCAT_WS(
-				'.', 
-				OBJECT_SCHEMA_NAME(TRY_CAST(r.node.value('@associatedObjectId', 'bigint') AS int)), 
-				OBJECT_NAME(TRY_CAST(r.node.value('@associatedObjectId', 'bigint') AS int))
-			)
+		CONCAT_WS('.',
+			PARSENAME(r.node.value('@objectname', 'sysname'), 2),
+			PARSENAME(r.node.value('@objectname', 'sysname'), 1),
+			r.node.value('@indexname', 'sysname')
 		) AS ObjectName,
 		r.node.value('(owner-list/owner/@id)[1]', 'varchar(50)') AS OwnerID,
 		r.node.value('(owner-list/owner/@mode)[1]', 'varchar(20)') AS OwnerMode,
