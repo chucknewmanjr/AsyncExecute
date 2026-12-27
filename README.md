@@ -26,6 +26,9 @@ It's useful for finding:
 - [[Async].[p_DeleteJobs]](#[Async].[p_DeleteJobs])
 - [[Async].[v_Locks]](#[Async].[v_Locks])
 - [[Async].[p_GetDeadlocks]](#[Async].[p_GetDeadlocks])
+- [[Async].[f_IsolationLevel]()](#[Async].[f_IsolationLevel]())
+- jhgf
+- [[Async].[p_CountJobsRunning]](#[Async].[p_CountJobsRunning])
 
 ## [Async].[ErrorLog]
 This table holds the errors that occur during execution. The table gets truncated at the start.
@@ -76,7 +79,7 @@ EXEC [Async].[v_Sessions];
 * **RunSeconds**
 
 ## [Async].[p_DeleteJobs]
-This proc cleans up all the jobs.
+This proc cleans up all the jobs. WARNING: It deletes jobs even if they're still running. 
 ### Example
 ```sql
 EXEC [Async].[p_Execute]
@@ -142,6 +145,19 @@ EXEC [Async].[p_GetDeadlocks] @MinutesAgo = 5;
 - **IsolationLevel**
 - **Line** - Line number in batch or proc.
 - **SQLText** - The statement participating in the deadlock.
+
+## [Async].[f_IsolationLevel]()
+This scalar function returns text describing the current transaction isolation level.
+- Unspecified
+- Read Uncommitted
+- Read Committed
+- Read Committed Snapshot
+- Repeatable Read
+- Serializable
+- Snapshot
+
+
+
 
 
 
