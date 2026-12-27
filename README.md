@@ -27,7 +27,7 @@ It's useful for finding:
 - [[Async].[v_Locks]](#[Async].[v_Locks]) - Like sp_locks and sys.dm_tran_locks except friendlier
 - [[Async].[p_GetDeadlocks]](#[Async].[p_GetDeadlocks])
 - [[Async].[f_IsolationLevel]](#asyncf_isolationlevel)
-- [#CommandText placeholders](#commandtext-placeholders)
+- [@CommandText placeholders](#commandtext-placeholders)
 - [SessionNumber](#SessionNumber)
 - [ExecutionCount](#ExecutionCount)
   
