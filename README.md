@@ -21,7 +21,6 @@ It's useful for finding:
 - Read phenomena like dirty or phantom reads
 
 # Features
-## Feature List
 - [[Async].[ErrorLog]](#[Async].[ErrorLog])
 - [[Async].[v_Sessions]](#[Async].[v_Sessions])
 - 
@@ -43,12 +42,12 @@ This table holds the errors that occur during execution. The table gets truncate
 ## [Async].[v_Sessions]
 This view returns a row for each job/session.
 ### Columns
-- SessionNumber - It's cut from the job name.
-- RunStatus - 5 text values. It's usually Succeeded or Failed.
-- sql_severity - Severity number of SQL Server error. Usually zero.
-- message - From print statements and error messages.
-- StartTime
-- RunSeconds
+* SessionNumber - It's cut from the job name.
+* RunStatus - 5 text values. It's usually Succeeded or Failed.
+* sql_severity - Severity number of SQL Server error. Usually zero.
+* message - From print statements and error messages.
+* StartTime
+* RunSeconds
 
 # How it functions
 
