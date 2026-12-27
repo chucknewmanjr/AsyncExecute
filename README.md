@@ -23,31 +23,60 @@ It's useful for finding:
 # Features
 - [[Async].[ErrorLog]](#[Async].[ErrorLog])
 - [[Async].[v_Sessions]](#[Async].[v_Sessions])
-- 
+- [[Async].[p_DeleteJobs]](#[Async].[p_DeleteJobs])
+- [[Async].[v_Locks]](#[Async].[v_Locks])
 
 ## [Async].[ErrorLog]
 This table holds the errors that occur during execution. The table gets truncated at the start.
 ### Columns
-- ErrorLogID - identity
-- SessionNumber - Sequential number used in the name of the jobs
-- SessionID - @@SPID
-- ExecutionCount - Loop number
-- ErrorNumber - ERROR_NUMBER()
-- ErrorType - Short version of message.
-- ErrorLine - ERROR_LINE()
-- ErrorProcedure - ERROR_PROCEDURE()
-- OccurDate
-- ErrorMessage - ERROR_MESSAGE()
+- **ErrorLogID** - identity
+- **SessionNumber** - Sequential number used in the name of the jobs
+- **SessionID** - @@SPID
+- **ExecutionCount** - Loop number
+- **ErrorNumber** - ERROR_NUMBER()
+- **ErrorType** - Short version of message.
+- **ErrorLine** - ERROR_LINE()
+- **ErrorProcedure** - ERROR_PROCEDURE()
+- **OccurDate**
+- **ErrorMessage** - ERROR_MESSAGE()
 
 ## [Async].[v_Sessions]
 This view returns a row for each job/session.
 ### Columns
-* SessionNumber - It's cut from the job name.
-* RunStatus - 5 text values. It's usually Succeeded or Failed.
-* sql_severity - Severity number of SQL Server error. Usually zero.
-* message - From print statements and error messages.
-* StartTime
-* RunSeconds
+* **SessionNumber** - It's cut from the job name.
+* **RunStatus** - 5 text values. It's usually Succeeded or Failed.
+* **sql_severity** - Severity number of SQL Server error. Usually zero.
+* **message** - From print statements and error messages.
+* **StartTime**
+* **RunSeconds**
+
+## [Async].[p_DeleteJobs]
+This proc cleans up all the jobs.
+
+## [Async].[v_Locks]
+This view is similar to sp_locks or sys.dm_tran_locks except friendlier.
+### Example
+```sql
+EXEC [Async].[p_Execute]
+		@CommandText = 'EXEC [dbo].[p_LockContentionTest];',
+		@Seconds = 5,
+		@SessionCount = 100;
+	
+WAITFOR DELAY '00:00:01.000';
+
+select * from [Async].[v_Locks];
+
+EXEC [Async].[p_WaitUntilDone];
+```
+### Columns
+- TableName
+- IndexName
+- SessionID
+- ResourceType
+- Mode
+- Occurs
+- BlockingSessionID
+
 
 # How it functions
 
