@@ -27,8 +27,9 @@ It's useful for finding:
 - [[Async].[v_Locks]](#[Async].[v_Locks])
 - [[Async].[p_GetDeadlocks]](#[Async].[p_GetDeadlocks])
 - [[Async].[f_IsolationLevel]()](#[Async].[f_IsolationLevel]())
-- jhgf
-- [[Async].[p_CountJobsRunning]](#[Async].[p_CountJobsRunning])
+- [@CommandText placeholders[(#@CommandText placeholders)
+- [SessionNumber](#SessionNumber)
+  
 
 ## [Async].[ErrorLog]
 This table holds the errors that occur during execution. The table gets truncated at the start.
@@ -156,12 +157,46 @@ This scalar function returns text describing the current transaction isolation l
 - Serializable
 - Snapshot
 
+## @CommandText placeholders
+@CommandText can contain "[SessionNumber]" and "[ExecutionCount]". They get replaced with a number for each job and execution.
+### Example
+```sql
+EXEC [Async].[p_Execute]
+		@CommandText = 'WAITFOR DELAY ''00:00:01.000''; PRINT ''~[SessionNumber]~[ExecutionCount]~'';',
+		@Seconds = 5,
+		@SessionCount = 5;
 
+EXEC [Async].[p_WaitUntilDone];
 
+SELECT SessionNumber
+	, RunStatus
+	, ExecutionCount
+	, [Start]
+	, [Seconds]
+	, (ordinal + 1) / 3
+	, max(iif(ordinal % 3 = 2, value, null)) as SessionNumberV2
+	, max(iif(ordinal % 3 = 0, value, null)) as ExecutionCount
+FROM [Async].[v_Sessions] m
+cross apply string_split(m.message, '~', 1) v
+where ordinal > 1
+group by SessionNumber, RunStatus, ExecutionCount, [Start], [Seconds], (ordinal + 1) / 3;
+```
 
+## SessionNumber
+Unlike SessionID or SPIDs, SessionNumbers are sequential. Each job gets a SessionNumber. That number is in the ErrorLog table and v_Sessions. The code in @CommandText can retrieve that number 2 ways. Either as a placeholder in the @CommandText as described above or as a SESSION_CONTEXT.
+### Example
+```sql
+	declare @SessionNumber int = cast(SESSION_CONTEXT(N'SessionNumber') as int);
+```
 
+## ExecutionCount
+Each execution of @CommandText within a session gets a sequensial count named ExecutionCount. It's in the ErrorLog table as a total. Each job gets a SessionNumber. The code in @CommandText can retrieve that number 2 ways. Either as a placeholder in the @CommandText as described above or as a SESSION_CONTEXT.
+### Example
+```sql
+	declare @ExecutionCount int = cast(SESSION_CONTEXT(N'ExecutionCount') as int);
+```
 
-# How it functions
+# How it all functions
 
 | **Part** | **Description** |
 | --- | --- |
