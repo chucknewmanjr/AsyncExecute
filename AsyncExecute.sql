@@ -66,7 +66,7 @@ go
 CREATE OR ALTER PROC [Async].[p_DeleteJobs] as
 	/*
 		This proc deletes all the jobs 
-		with names that begin with "Async Temporary Session Job - ".
+		with names that begin with "Async Temporary Job - ".
 		It's called by [Async].[p_Execute].
 		But it can also be used after calling [Async].[p_Execute].
 		It does not check if those jobs are running.
@@ -78,7 +78,7 @@ CREATE OR ALTER PROC [Async].[p_DeleteJobs] as
 	*/
 	SET NOCOUNT, xact_abort ON;
 
-	DECLARE @JobNamePrefix sysname = 'Async Temporary Session Job - ';
+	DECLARE @JobNamePrefix sysname = 'Async Temporary Job - ';
 
 	-- Build the set of delete instructions.
 	-- Cast as max so it can handle lots of jobs.
@@ -95,7 +95,7 @@ go
 CREATE OR ALTER proc [Async].[p_CountJobsRunning] as
 	/*
 		This proc returns the number jobs running
-		with names that begin with "Async Temporary Session Job - ".
+		with names that begin with "Async Temporary Job - ".
 		It's called by both [Async].[p_Execute] and [Async].[p_WaitUntilDone].
 		The key to doing this correctly is the session_id. 
 		It has to be the latest from msdb.dbo.syssessions.
@@ -108,7 +108,7 @@ CREATE OR ALTER proc [Async].[p_CountJobsRunning] as
 	*/
 	SET NOCOUNT, xact_abort ON;
 
-	DECLARE @JobNamePrefix sysname = 'Async Temporary Session Job - ';
+	DECLARE @JobNamePrefix sysname = 'Async Temporary Job - ';
 
 	RETURN (
 		SELECT COUNT(*)
@@ -174,6 +174,11 @@ as
 	*/
 	SET NOCOUNT, xact_abort ON;
 
+	DECLARE @Command nvarchar(MAX);
+
+	-- The command might have the [SessionNumber] placeholder in it.
+	SET @CommandText = REPLACE(@CommandText, '[SessionNumber]', @SessionNumber);
+
 	-- @CommandText can use cast(SESSION_CONTEXT(N'SessionNumber') as int) to retrieve the value.
 	EXEC sys.sp_set_session_context 'SessionNumber', @SessionNumber;
 
@@ -185,10 +190,12 @@ as
 		BEGIN TRY;
 			SET @ExecutionCount += 1;
 
+			SET @Command = REPLACE(@CommandText, '[ExecutionCount]', @ExecutionCount);
+
 			EXEC sys.sp_set_session_context 'ExecutionCount', @ExecutionCount;
 
 			-- ================================================================
-			EXEC (@CommandText);
+			EXEC (@Command);
 			-- ================================================================
 
 		END TRY
@@ -241,8 +248,8 @@ as
 		even though the job is still running.
 
 		- @CommandText - SQL instructions to get repeatedly executed.
-			That command text can contain "[SessionNumber]".
-			It gets replaced with a number for each job.
+			That command text can contain "[SessionNumber]" and "[ExecutionCount]".
+			They get replaced with a number for each job and execution.
 		- @Seconds - The number of seconds to keep executing @CommandText.
 		- @SessionCount - The number of temporary jobs to be created.
 
@@ -255,7 +262,7 @@ as
 		cross apply string_split(m.message, '~') v
 		where TRY_CAST(v.value as int) is not null;
 	*/
-	SET NOCOUNT, xact_abort ON;
+	SET NOCOUNT, XACT_ABORT ON;
 
 	DECLARE @MaxWorkerThreads INT = (
 		SELECT max_worker_threads 
@@ -268,10 +275,10 @@ as
 	);
 	DECLARE @JobsRunningCount SMALLINT;
 	DECLARE @SessionNumber SMALLINT;
-	DECLARE @JobNamePrefix sysname = 'Async Temporary Session Job - ';
+	DECLARE @JobNamePrefix sysname = 'Async Temporary Job - ';
 	DECLARE @JobName sysname;
-	DECLARE @Command nvarchar(MAX);
 	DECLARE @DatabaseName sysname = DB_NAME();
+	DECLARE @Command nvarchar(MAX);
 
 	IF @SessionCount > LEAST(@MaxWorkerThreads, @MaxWorkerCount) / 2e0 
 		PRINT 'WARNING: @SessionCount exceeds 50% of max_workers_count OR "TSQL" max_worker_threads.';
@@ -285,7 +292,7 @@ as
 	EXEC @JobsRunningCount = [Async].[p_CountJobsRunning];
 
 	-- Error out if any are still running.
-	IF @JobsRunningCount <> 0 throw 50000, 'A job IS still running.', 1;
+	IF @JobsRunningCount <> 0 throw 50000, 'A job is still running.', 1;
 
 	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Delete jobs.');
 
@@ -293,6 +300,9 @@ as
 	EXEC [Async].[p_DeleteJobs];
 
 	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Create a job for each session.');
+
+	-- The command is likely to have single quotes in it.
+	SET @CommandText = REPLACE(@CommandText, '''', '''''');
 
 	-- Starting at zero is fine since it gets incremented at the top of the loop.
 	SET @SessionNumber = 0;
@@ -308,16 +318,10 @@ as
 		EXEC msdb.dbo.sp_add_job 
 			@job_name = @JobName;
 
-		-- The command might have the [SessionNumber] placeholder in it.
-		SET @Command = REPLACE(@CommandText, '[SessionNumber]', @SessionNumber);
-
-		-- The command is likely to have single quotes in it.
-		SET @Command = REPLACE(@Command, '''', '''''');
-
 		-- Get that other proc to execute it in a transaction.
 		SET @Command = CONCAT( 
 			'EXEC [Async].[p_ExecuteJobStep] ',
-			'@CommandText = ''', @Command + ''', ',
+			'@CommandText = ''', @CommandText, ''', ',
 			'@Seconds = ', @Seconds, ', ',
 			'@SessionNumber = ', @SessionNumber, ';'
 		);
@@ -368,7 +372,7 @@ as
 
 	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Start waiting for jobs to end.');
 
-	DECLARE @JobNamePrefix sysname = 'Async Temporary Session Job - ';
+	DECLARE @JobNamePrefix sysname = 'Async Temporary Job - ';
 	DECLARE @JobsRunningCount SMALLINT = 1;
 
 	WHILE @JobsRunningCount > 0 BEGIN;
@@ -402,7 +406,7 @@ CREATE or alter view [Async].[v_Sessions] as
 		history as (
 			SELECT CAST(TRIM(SUBSTRING(
 					j.[name], 
-					LEN('Async Temporary Session Job - ') + 1
+					LEN('Async Temporary Job - ') + 1
 				)) AS INT) AS SessionNumber
 				, CHOOSE(h.run_status + 1
 					, 'Failed'
@@ -419,7 +423,7 @@ CREATE or alter view [Async].[v_Sessions] as
 				, h.[message]
 			FROM msdb.dbo.sysjobs j
 			JOIN msdb.dbo.sysjobhistory h ON h.job_id = j.job_id
-			WHERE j.name LIKE 'Async Temporary Session Job - %'
+			WHERE j.name LIKE 'Async Temporary Job - %'
 				AND step_id = 1
 		),
 		parsings as (
