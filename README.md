@@ -16,7 +16,7 @@ EXEC [Async].[p_WaitUntilDone];
 It's useful for finding:
 - Performance improvements
 - Blocking caused by lock and latch contention
-- Deadlocks and retry logic
+- Deadlocks and bugs in retry logic
 - Race conditions
 - Read phenomena like dirty or phantom reads
 
