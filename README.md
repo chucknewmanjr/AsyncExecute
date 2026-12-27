@@ -150,7 +150,7 @@ EXEC [Async].[p_GetDeadlocks] @MinutesAgo = 5;
 
 ## [Async].[f_IsolationLevel]
 This scalar function returns text describing the current transaction isolation level.
-'select [Async].[f_IsolationLevel]();'
+`select [Async].[f_IsolationLevel]();`
 ### Return values:
 - Unspecified
 - Read Uncommitted
