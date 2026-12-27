@@ -1,6 +1,6 @@
 # AsyncExecute
 ## A SQL native high-concurrency stress-test harness
-It uses agent jobs to spawn sessions. The harness is all in a single script that also creates monitoring tools that write to logs.
+It uses agent jobs to spawn sessions. The harness is all in a single script that also creates monitoring tools that write to logs. 
 
 ## Example
 ```sql
@@ -11,12 +11,14 @@ EXEC [Async].[p_Execute]
 
 EXEC [Async].[p_WaitUntilDone];
 ```
+[Async].[p_Execute] creates and runs all the jobs. Control returns to the SQL script while those jobs execute @CommandText repeatedly. [Async].[p_WaitUntilDone] waits for all the jobs to complete.
 
 It's useful for finding:
-- Blocking caused by lock and latch contention.
-- Deadlocks and retry logic.
-- Race conditions.
-- Read phenomena like dirty or phantom reads.
+- Performance improvements
+- Blocking caused by lock and latch contention
+- Deadlocks and retry logic
+- Race conditions
+- Read phenomena like dirty or phantom reads
 
 ## Feature List
 - [[Async].[ErrorLog]](#[Async].[ErrorLog])
