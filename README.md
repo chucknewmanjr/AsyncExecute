@@ -20,10 +20,12 @@ It's useful for finding:
 - Race conditions
 - Read phenomena like dirty or phantom reads
 
+# Features
 ## Feature List
 - [[Async].[ErrorLog]](#[Async].[ErrorLog])
+- [[Async].[v_Sessions]](#[Async].[v_Sessions])
 - 
-# Feature Details
+
 ## [Async].[ErrorLog]
 This table holds the errors that occur during execution. The table gets truncated at the start.
 ### Columns
@@ -38,15 +40,15 @@ This table holds the errors that occur during execution. The table gets truncate
 - OccurDate
 - ErrorMessage - ERROR_MESSAGE()
 
-The [Async].[p_ExecuteJobStep] proc catches errors and writes them to this table.
-### [Async].[v_Sessions]
-		This view returns a row for each job/session with 6 columns:
-			- SessionNumber - It's cut from the job name.
-			- RunStatus - 5 text values. It's usually Succeeded or Failed.
-			- sql_severity - Severity number of SQL Server error. Usually zero.
-			- message - From print statements and error messages.
-			- StartTime
-			- RunSeconds
+## [Async].[v_Sessions]
+This view returns a row for each job/session.
+### Columns
+- SessionNumber - It's cut from the job name.
+- RunStatus - 5 text values. It's usually Succeeded or Failed.
+- sql_severity - Severity number of SQL Server error. Usually zero.
+- message - From print statements and error messages.
+- StartTime
+- RunSeconds
 
 # How it functions
 
