@@ -25,6 +25,7 @@ It's useful for finding:
 - [[Async].[v_Sessions]](#[Async].[v_Sessions])
 - [[Async].[p_DeleteJobs]](#[Async].[p_DeleteJobs])
 - [[Async].[v_Locks]](#[Async].[v_Locks])
+- [[Async].[p_GetDeadlocks]](#[Async].[p_GetDeadlocks])
 
 ## [Async].[ErrorLog]
 This table holds the errors that occur during execution. The table gets truncated at the start.
@@ -115,6 +116,32 @@ EXEC [Async].[p_WaitUntilDone];
 - Mode
 - Occurs
 - BlockingSessionID
+
+## [Async].[p_GetDeadlocks]
+This proc parses the deadlock XML into a resultset. There's one row for each deadlock and session participating in the deadlock. It's just a summary. For more see SSMS Object Explorer > Management > Extended Events > Sessions > system_health > event_file > View Target Data > XML_Readlock_Report. It might take half a minute for it to show up.
+### Example
+```sql
+EXEC [Async].[p_Execute]
+		@CommandText = 'EXEC [dbo].[p_LockContentionTest];',
+		@Seconds = 5,
+		@SessionCount = 100;
+
+EXEC [Async].[p_WaitUntilDone];
+	
+WAITFOR DELAY '00:00:30.000';
+
+EXEC [Async].[p_GetDeadlocks] @MinutesAgo = 5;
+```
+### Columns
+- **DeadlockID**
+- **DeadlockTime**
+- **SessionID** - @@GUID
+- **Status** - "Victim" or blank.
+- **Granted** - The list of resources owned/granted to the session.
+- **Requesting** - The list of resources requested and waiting in the session.
+- **IsolationLevel**
+- **Line** - Line number in batch or proc.
+- **SQLText** - The statement participating in the deadlock.
 
 
 
