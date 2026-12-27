@@ -148,7 +148,7 @@ EXEC [Async].[p_GetDeadlocks] @MinutesAgo = 5;
 - **Line** - Line number in batch or proc.
 - **SQLText** - The statement participating in the deadlock.
 
-## [Async].[f_IsolationLevel]()
+## [Async].[f_IsolationLevel]
 This scalar function returns text describing the current transaction isolation level.
 - Unspecified
 - Read Uncommitted
