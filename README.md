@@ -30,7 +30,6 @@ It's useful for finding:
 - [@CommandText placeholders](#commandtext-placeholders)
 - [SessionNumber](#SessionNumber)
 - [ExecutionCount](#ExecutionCount)
-  
 
 ## [Async].[ErrorLog]
 This table holds the errors that occur during execution. The table gets truncated at the start.
@@ -43,7 +42,7 @@ EXEC [Async].[p_Execute]
 
 EXEC [Async].[p_WaitUntilDone];
 
-EXEC [Async].[ErrorLog];
+select * from [Async].[ErrorLog];
 ```
 ### Columns
 - **ErrorLogID** - identity
@@ -68,9 +67,9 @@ EXEC [Async].[p_Execute]
 
 EXEC [Async].[p_WaitUntilDone];
 
-EXEC [Async].[ErrorLog];
+select * from [Async].[ErrorLog];
 
-EXEC [Async].[v_Sessions];
+select * from [Async].[v_Sessions];
 ```
 ### Columns
 * **SessionNumber** - It's cut from the job name.
@@ -91,9 +90,9 @@ EXEC [Async].[p_Execute]
 
 EXEC [Async].[p_WaitUntilDone];
 
-EXEC [Async].[ErrorLog];
+select * from [Async].[ErrorLog];
 
-EXEC [Async].[v_Sessions];
+select * from [Async].[v_Sessions];
 
 EXEC [Async].[p_DeleteJobs];
 ```
