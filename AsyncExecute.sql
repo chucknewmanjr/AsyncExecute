@@ -129,6 +129,13 @@ BEGIN;
 		Returns the name of the transaction isolation level.
 
 		select [Async].[f_IsolationLevel]();
+
+		What about snapshot?
+
+		SELECT name
+			, is_accelerated_database_recovery_on
+			, snapshot_isolation_state_desc
+		FROM sys.databases
 	*/
 	DECLARE @IsRCSI BIT = (
 			SELECT is_read_committed_snapshot_on
@@ -285,6 +292,16 @@ as
 
 	IF @SessionCount > LEAST(@MaxWorkerThreads, @MaxWorkerCount) 
 		throw 50000, '@SessionCount exceeds max_workers_count or "TSQL" max_worker_threads.', 1;
+
+	-- The agent stops sometimes.
+	if not exists (
+		SELECT * FROM sys.dm_server_services
+		WHERE servicename LIKE 'SQL Server Agent%'
+			and status_desc = 'Running'
+	)
+	begin;
+		throw 50000, 'Restart SQL Server Agent.', 1;
+	end;
 
 	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Check for jobs running.');
 
@@ -575,6 +592,29 @@ create or alter proc [Async].[p_GetDeadlocks] @MinutesAgo int = 60 as
 	ORDER BY s.DeadlockID DESC, [Status] DESC, s.SessionID;
 GO
 
+create or alter function [dbo].[f_IndexPhysicalStats] (
+	@TableName sysname -- NULL means all tables.
+)
+returns table return
+	/*
+		SELECT * 
+		FROM [dbo].[f_IndexPhysicalStats](NULL) 
+		ORDER BY TableName, IndexType, IndexName;
+	*/
+	SELECT concat_ws('.', OBJECT_SCHEMA_NAME(s.object_id), OBJECT_NAME(s.object_id)) as TableName
+		, i.name as IndexName
+		, IIF(i.is_unique = 1, 'UNIQUE ', '') + i.type_desc as IndexType
+		, round(s.avg_fragmentation_in_percent, 1) as Frag
+		, round(s.avg_page_space_used_in_percent, 1) as Fullness
+		, s.page_count as [Pages]
+		, s.record_count as [Rows]
+		, round(s.record_count * 1e0 / nullif(s.page_count, 0), 1) as RowsPerPage
+		, floor(s.record_count * 100e0 / nullif(s.page_count, 0) / s.avg_page_space_used_in_percent) as SlotsPerPage
+	FROM sys.dm_db_index_physical_stats(db_id(), OBJECT_ID(@TableName), null, null, 'DETAILED') s
+	join sys.indexes i on s.object_id = i.object_id and s.index_id = i.index_id
+	where s.index_level = 0;
+go
+
 with p as (
 	select p.object_id,
 		STRING_AGG(concat(
@@ -598,5 +638,7 @@ where o.parent_object_id = 0
 		or o.modify_date > DATEADD(second, -1, SYSDATETIME())
 	)
 order by Thing;
+
+
 
 
