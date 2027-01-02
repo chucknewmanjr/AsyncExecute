@@ -20,7 +20,7 @@ It's useful for finding:
 - Race conditions
 - Read phenomena like dirty or phantom reads
 
-When you run the script, you get results like this that lists the items. 
+When you run the script, you get results like this that lists all the objects in the Async schema. It's useful for spotting installation issues. Examine the MinsOld column. Only Async.Run shows an age. That's because it does not get recreated like every other object.
 
 | Thing | type_desc | MinsOld | Parameters |
 | :--- | :--- | :---: | :--- |
