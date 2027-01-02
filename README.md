@@ -20,6 +20,25 @@ It's useful for finding:
 - Race conditions
 - Read phenomena like dirty or phantom reads
 
+
+| Thing | type_desc | MinsOld | Parameters |
+| :--- | :--- | :---: | :--- |
+| `Async.AppSetting` | `USER_TABLE` | 0 | `NULL` |
+| `Async.ErrorLog` | `USER_TABLE` | 0 | `NULL` |
+| `Async.f_IndexPhysicalStats` | `SQL_INLINE_TABLE_VALUED_FUNCTION` | 0 | `@TableName sysname256` |
+| `Async.f_IsolationLevel` | `SQL_SCALAR_FUNCTION` | 0 | `(return value) varchar50` |
+| `Async.p_CountJobsRunning` | `SQL_STORED_PROCEDURE` | 0 | `NULL` |
+| `Async.p_DeleteJobs` | `SQL_STORED_PROCEDURE` | 0 | `NULL` |
+| `Async.p_Execute` | `SQL_STORED_PROCEDURE` | 0 | `@CommandText nvarchar-1, @Seconds smallint2, @SessionCount smallint2` |
+| `Async.p_ExecuteJobStep` | `SQL_STORED_PROCEDURE` | 0 | `@CommandText nvarchar-1, @Seconds smallint2, @SessionNumber smallint2, @RunID smallint2` |
+| `Async.p_GetAppSetting` | `SQL_SCALAR_FUNCTION` | 0 | `(return value) int4, @AppSettingName sysname256` |
+| `Async.p_GetDeadlocks` | `SQL_STORED_PROCEDURE` | 0 | `@MinutesAgo int4` |
+| `Async.p_WaitUntilDone` | `SQL_STORED_PROCEDURE` | 0 | `NULL` |
+| `Async.Run` | `USER_TABLE` | 56 | `NULL` |
+| `Async.v_Locks` | `VIEW` | 0 | `NULL` |
+| `Async.v_Sessions` | `VIEW` | 0 | `NULL` |
+
+
 # Features
 - [[Async].[ErrorLog]](#[Async].[ErrorLog]) - Error table
 - [[Async].[v_Sessions]](#[Async].[v_Sessions]) - A report on all the jobs
