@@ -22,11 +22,11 @@ It's useful for finding:
 
 When you run the script, you get results like this that lists all the objects in the Async schema. It's useful for spotting installation issues. Examine the MinsOld column. Only Async.Run shows an age. That's because it does not get recreated like every other object.
 
-| Thing | type_desc | MinsOld | Parameters |
+| Thing | ThingType | MinsOld | Parameters |
 | :--- | :--- | :---: | :--- |
 | `Async.AppSetting` | `USER_TABLE` | 0 | |
 | `Async.ErrorLog` | `USER_TABLE` | 0 | |
-| `Async.f_IndexPhysicalStats` | `SQL_INLINE_TABLE_VALUED_FUNCTION` | 0 | `@TableName sysname256` |
+| `Async.f_IndexPhysicalStats` | `SQL_INLINE_TABLE_VALUE` | 0 | `@TableName sysname256` |
 | `Async.f_IsolationLevel` | `SQL_SCALAR_FUNCTION` | 0 | `(return value) varchar50` |
 | `Async.p_CountJobsRunning` | `SQL_STORED_PROCEDURE` | 0 | |
 | `Async.p_DeleteJobs` | `SQL_STORED_PROCEDURE` | 0 | |
