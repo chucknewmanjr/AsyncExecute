@@ -3,39 +3,34 @@
 	              SQL native high-concurrency stress-test harness
 
 	This script creates tables and procs and such for spowning many sessions 
-	that all run the same instruction. That instruction might be a proc.
+	that all run the same instruction. That instruction is likely a proc.
 	It for testing code in a high concurrncy load situation.
-
-	OBJECT LIST
-
-		- [Async].[ErrorLog] - This table holds errors trapped by 
-							[Async].[p_ExecuteJobStep].
-		- [Async].[p_DeleteJobs] - Cleans out all the temporary jobs.
-		- [Async].[p_CountJobsRunning] - The return code is the number of jobs 
-							still running.
-		- [Async].[f_IsolationLevel]() - This scalar function returns a 
-							description of the transaction isolation level.
-		- [Async].[p_ExecuteJobStep] - Repeatedly executes @CommandText.
-							The temp jobs execute this proc.
-		- [Async].[p_Execute] - Creates and starts all the jobs.
-		- [Async].[p_WaitUntilDone] - This proc runs until all the jobs are done.
-		- [Async].[v_Sessions] - This view returns info on all the jobs.
-		- [Async].[v_Locks] - This view is like sp_locks except nicer.
-		- [Async].[p_GetDeadlocks] - Just a summary of resent deadlocks.
-
-	This example runs 5 jobs for 5 seconds. They print their session number 5 times.
-	You can see those results in [Async].[v_Sessions].
+	For more info, see
+		https://github.com/chucknewmanjr/AsyncExecute
 
 	EXAMPLE
 
-		EXEC [Async].[p_Execute] 'WAITFOR DELAY ''00:00:01.000''; PRINT ''~[SessionNumber]~'';', 5, 5;
+	This example creates a table and then runs 5 jobs for 1 second. 
+	They each write to that table. After that, it shows errors, 
+	info on each session and the results.
+
+		drop table if exists [dbo].[dm_exec_requests];
+
+		select cast(0 as smallint) as SessionNumber, * 
+		into [dbo].[dm_exec_requests]
+		from sys.dm_exec_requests where session_id = @@SPID;
+
+		EXEC [Async].[p_Execute] 'insert [dbo].[dm_exec_requests] 
+			select [SessionNumber], *
+			from sys.dm_exec_requests where session_id = @@SPID;', 1, 5;
 
 		EXEC [Async].[p_WaitUntilDone];
 
-		SELECT distinct * 
-		FROM [Async].[v_Sessions] m
-		cross apply string_split(m.message, '~') v
-		where TRY_CAST(v.value as int) is not null;
+		SELECT * FROM [Async].[ErrorLog]
+
+		SELECT * FROM [Async].[v_Sessions];
+
+		SELECT * FROM [dbo].[dm_exec_requests];
 
 */ -- =========================================================================
 
@@ -43,6 +38,9 @@
 IF SCHEMA_ID('Async') IS NULL EXEC ('CREATE SCHEMA [Async] AUTHORIZATION [dbo]');
 GO
 
+-- ============================================================================
+-- ERROR LOG TABLE
+-- ============================================================================
 drop table if exists [Async].[ErrorLog];
 go
 
@@ -51,18 +49,61 @@ create table [Async].[ErrorLog] (
 	ErrorLogID              int not null identity,
 	SessionNumber      smallint not null, -- Sequential number used in the name of the job and passed along.
 	SessionID          smallint not null, -- @@SPID for a job.
+	RunID              smallint not null,
 	ExecutionCount          int not null, -- Loop number in [Async].[p_ExecuteJobStep].
 	ErrorNumber             int not null, -- ERROR_NUMBER() from catch block.
 	ErrorType       varchar(50)     null, -- Short version of message.
 	ErrorLine               int not null, -- ERROR_LINE() from catch block.
 	ErrorProcedure varchar(500)     null, -- ERROR_PROCEDURE() from catch block.
-	OccurDate      datetime2(2) not null, 
+	OccurTime      datetime2(2) not null, 
 	ErrorMessage  varchar(4000) not null, -- ERROR_MESSAGE() from catch block.
 	-- Putting SessionNumber first might avoid latch contention.
 	constraint PK_ErrorLog primary key clustered (SessionNumber, ErrorLogID)
 );
 go
 
+-- ============================================================================
+-- APP SETTING TABLE
+-- ============================================================================
+DROP TABLE IF EXISTS [Async].[AppSetting];
+GO
+
+CREATE TABLE [Async].[AppSetting] (
+	AppSettingName VARCHAR(50) NOT NULL constraint PK_ PRIMARY KEY, 
+	AppSettingValue    int     not null
+);
+GO
+
+create or alter function [Async].[p_GetAppSetting] (
+	@AppSettingName sysname
+) 
+returns int begin;
+	-- Get those settings
+	return (
+		select AppSettingValue 
+		from [Async].[AppSetting] with (nolock) 
+		where AppSettingName = @AppSettingName
+	);
+end;
+go
+
+-- ============================================================================
+-- RUN TABLE
+-- ============================================================================
+-- drop table if exists [Async].[Run];
+if object_id('[Async].[Run]') is null
+	create table [Async].[Run] (
+		RunID smallint identity constraint PK_Run primary key clustered,
+		[Seconds] smallint not null,
+		SessionCount smallint not null,
+		StartTime datetime2(2) not null,
+		CommandText nvarchar(max) not null
+	);
+go
+
+-- ============================================================================
+-- CORE PROCS AND SUCH
+-- ============================================================================
 CREATE OR ALTER PROC [Async].[p_DeleteJobs] as
 	/*
 		This proc deletes all the jobs 
@@ -122,62 +163,23 @@ CREATE OR ALTER proc [Async].[p_CountJobsRunning] as
 	);
 GO
 
-CREATE OR ALTER FUNCTION [Async].[f_IsolationLevel]() 
-returns VARCHAR(50)
-BEGIN;
-	/*
-		Returns the name of the transaction isolation level.
-
-		select [Async].[f_IsolationLevel]();
-
-		What about snapshot?
-
-		SELECT name
-			, is_accelerated_database_recovery_on
-			, snapshot_isolation_state_desc
-		FROM sys.databases
-	*/
-	DECLARE @IsRCSI BIT = (
-			SELECT is_read_committed_snapshot_on
-			FROM sys.databases
-			WHERE database_id = DB_ID()
-	);
-
-	RETURN (
-		SELECT CHOOSE(
-				transaction_isolation_level + 1
-				, 'Unspecified'
-				, 'Read Uncommitted'
-				, IIF(@IsRCSI = 0
-					, 'Read Committed'
-					, 'Read Committed Snapshot'
-				)
-				, 'Repeatable Read'
-				, 'Serializable'
-				, 'Snapshot'
-			)
-		FROM sys.dm_exec_sessions
-		WHERE session_id = @@SPID
-	);
-END;
-go
-
 CREATE OR ALTER PROC [Async].[p_ExecuteJobStep] 
-	@CommandText nvarchar(max),
-	@Seconds int,
-	@SessionNumber smallint
+	@CommandText   nvarchar(max),
+	@Seconds       smallint,
+	@SessionNumber smallint,
+	@RunID         smallint
 as
 	/*
-		Repeatedly execute @CommandText for a few seconds.
-		It's intended to be called by jobs.
-		The jobs are created by [Async].[p_Execute].
+		This proc is executed by the Async Temporary Jobs.
+		It repeatedly executes @CommandText for a few seconds.
 		@CommandText is executed in a transaction.
-		If it fails, a row is written to [Async].[ErrorLog].
+		If it fails, the proc writes a row into [Async].[ErrorLog].
 
 		EXEC [Async].[p_ExecuteJobStep] 
 			@CommandText = 'EXEC [dbo].[p_DoTheThingy];',
 			@Seconds = 5,
-			@SessionNumber = 5;
+			@SessionNumber = 5
+			@RunID = 1;
 	*/
 	SET NOCOUNT, xact_abort ON;
 
@@ -188,6 +190,10 @@ as
 
 	-- @CommandText can use cast(SESSION_CONTEXT(N'SessionNumber') as int) to retrieve the value.
 	EXEC sys.sp_set_session_context 'SessionNumber', @SessionNumber;
+
+	SET @CommandText = REPLACE(@CommandText, '[RunID]', @RunID);
+
+	EXEC sys.sp_set_session_context 'RunID', @RunID;
 
 	DECLARE @ExecutionCount INT = 0;
 	DECLARE @Start datetime2(4) = SYSDATETIME();
@@ -211,9 +217,10 @@ as
 			IF XACT_STATE() <> 0 ROLLBACK;
 
 			-- Record the error.
-			INSERT [Async].[ErrorLog] (SessionNumber, SessionID, ExecutionCount, ErrorNumber, ErrorType, ErrorLine, ErrorProcedure, OccurDate, ErrorMessage)
+			INSERT [Async].[ErrorLog] (SessionNumber, SessionID, RunID, ExecutionCount, ErrorNumber, ErrorType, ErrorLine, ErrorProcedure, OccurTime, ErrorMessage)
 			SELECT @SessionNumber,
 				@@SPID,
+				@RunID,
 				@ExecutionCount,
 				ERROR_NUMBER(),
 				case ERROR_NUMBER()
@@ -235,7 +242,7 @@ as
 
 	declare @RunSeconds real = round(datediff(MILLISECOND, @Start, SYSDATETIME()) / 1e3, 3)
 
-	-- Prints go into msdb.dbo.sysjobhistory message.
+	-- Prints go into msdb.dbo.sysjobhistory message and reported by [Async].[v_Session].
 	PRINT CONCAT(
 		'ExecutionCount= ', @ExecutionCount, 
 		' Start= ', FORMAT(@Start, 'H:mm:ss.fff'), 
@@ -244,8 +251,8 @@ as
 go
 
 create or alter proc [Async].[p_Execute]
-	@CommandText nvarchar(max), -- Include [SessionNumber] if you want.
-	@Seconds int, -- Seconds to run each session.
+	@CommandText  nvarchar(max),
+	@Seconds      smallint, -- Seconds to run each session.
 	@SessionCount smallint -- Number of jobs to create.
 as
 	/*
@@ -316,6 +323,11 @@ as
 	-- Delete these jobs.
 	EXEC [Async].[p_DeleteJobs];
 
+	insert [Async].[Run] ([Seconds], SessionCount, StartTime, CommandText)
+	values (@Seconds, @SessionCount, sysdatetime(), @CommandText);
+
+	declare @RunID smallint = scope_identity();
+
 	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Create a job for each session.');
 
 	-- The command is likely to have single quotes in it.
@@ -340,7 +352,8 @@ as
 			'EXEC [Async].[p_ExecuteJobStep] ',
 			'@CommandText = ''', @CommandText, ''', ',
 			'@Seconds = ', @Seconds, ', ',
-			'@SessionNumber = ', @SessionNumber, ';'
+			'@SessionNumber = ', @SessionNumber, ', ',
+			'@RunID = ', @RunID, ';'
 		);
 
 		-- Put that command into a single step inside of that job.
@@ -401,6 +414,50 @@ as
 
 	PRINT CONCAT_WS(' - ', SYSDATETIME(), 'Jobs are all done.');
 GO
+
+-- ============================================================================
+-- REPORT PROCS AND SUCH
+-- ============================================================================
+
+CREATE OR ALTER FUNCTION [Async].[f_IsolationLevel]() 
+returns VARCHAR(50)
+BEGIN;
+	/*
+		Returns the name of the transaction isolation level.
+
+		select [Async].[f_IsolationLevel]();
+
+		What about snapshot?
+
+		SELECT name
+			, is_accelerated_database_recovery_on
+			, snapshot_isolation_state_desc
+		FROM sys.databases
+	*/
+	DECLARE @IsRCSI BIT = (
+			SELECT is_read_committed_snapshot_on
+			FROM sys.databases
+			WHERE database_id = DB_ID()
+	);
+
+	RETURN (
+		SELECT CHOOSE(
+				transaction_isolation_level + 1
+				, 'Unspecified'
+				, 'Read Uncommitted'
+				, IIF(@IsRCSI = 0
+					, 'Read Committed'
+					, 'Read Committed Snapshot'
+				)
+				, 'Repeatable Read'
+				, 'Serializable'
+				, 'Snapshot'
+			)
+		FROM sys.dm_exec_sessions
+		WHERE session_id = @@SPID
+	);
+END;
+go
 
 CREATE or alter view [Async].[v_Sessions] as
 	/*
@@ -592,13 +649,13 @@ create or alter proc [Async].[p_GetDeadlocks] @MinutesAgo int = 60 as
 	ORDER BY s.DeadlockID DESC, [Status] DESC, s.SessionID;
 GO
 
-create or alter function [dbo].[f_IndexPhysicalStats] (
+create or alter function [Async].[f_IndexPhysicalStats] (
 	@TableName sysname -- NULL means all tables.
 )
 returns table return
 	/*
 		SELECT * 
-		FROM [dbo].[f_IndexPhysicalStats](NULL) 
+		FROM [Async].[f_IndexPhysicalStats](NULL) 
 		ORDER BY TableName, IndexType, IndexName;
 	*/
 	SELECT concat_ws('.', OBJECT_SCHEMA_NAME(s.object_id), OBJECT_NAME(s.object_id)) as TableName
@@ -627,7 +684,7 @@ with p as (
 	group by p.object_id
 )
 select CONCAT_WS('.', OBJECT_SCHEMA_NAME(o.object_id), OBJECT_NAME(o.parent_object_id), o.name) as Thing
-	, o.type_desc
+	, left(o.type_desc, 22) as ThingType
 	, DATEDIFF(MINUTE, o.modify_date, SYSDATETIME()) as MinsOld
 	, Parameters
 from sys.objects o
@@ -638,7 +695,5 @@ where o.parent_object_id = 0
 		or o.modify_date > DATEADD(second, -1, SYSDATETIME())
 	)
 order by Thing;
-
-
 
 
