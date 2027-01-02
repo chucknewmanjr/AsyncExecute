@@ -20,6 +20,26 @@ It's useful for finding:
 - Race conditions
 - Read phenomena like dirty or phantom reads
 
+When you run the script, you get results like this that lists all the objects in the Async schema. It's useful for spotting installation issues. Examine the MinsOld column. Only Async.Run shows an age. That's because it does not get recreated like every other object.
+
+| Thing | ThingType | MinsOld | Parameters |
+| :--- | :--- | :---: | :--- |
+| `Async.AppSetting` | `USER_TABLE` | 0 | |
+| `Async.ErrorLog` | `USER_TABLE` | 0 | |
+| `Async.f_IndexPhysicalStats` | `SQL_INLINE_TABLE_VALUE` | 0 | `@TableName sysname256` |
+| `Async.f_IsolationLevel` | `SQL_SCALAR_FUNCTION` | 0 | `(return value) varchar50` |
+| `Async.p_CountJobsRunning` | `SQL_STORED_PROCEDURE` | 0 | |
+| `Async.p_DeleteJobs` | `SQL_STORED_PROCEDURE` | 0 | |
+| `Async.p_Execute` | `SQL_STORED_PROCEDURE` | 0 | `@CommandText nvarchar-1, @Secon ...` |
+| `Async.p_ExecuteJobStep` | `SQL_STORED_PROCEDURE` | 0 | `@CommandText nvarchar-1, @Secon ...` |
+| `Async.p_GetAppSetting` | `SQL_SCALAR_FUNCTION` | 0 | `(return value) int4, @AppSettin ...` |
+| `Async.p_GetDeadlocks` | `SQL_STORED_PROCEDURE` | 0 | `@MinutesAgo int4` |
+| `Async.p_WaitUntilDone` | `SQL_STORED_PROCEDURE` | 0 | `NULL` |
+| `Async.Run` | `USER_TABLE` | 56 | |
+| `Async.v_Locks` | `VIEW` | 0 | |
+| `Async.v_Sessions` | `VIEW` | 0 | |
+
+
 # Features
 - [[Async].[ErrorLog]](#[Async].[ErrorLog]) - Error table
 - [[Async].[v_Sessions]](#[Async].[v_Sessions]) - A report on all the jobs
